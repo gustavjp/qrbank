@@ -65,6 +65,8 @@ def validate_environment(env: Mapping[str, str]) -> list[str]:
 
     email_mode = env.get("QRBANK_EMAIL_DELIVERY_MODE", "console").strip().lower()
     if environment == "production":
+        if len(env.get("QRBANK_AUTH_RATE_LIMIT_SECRET", "").strip()) < 32:
+            problems.append("Set a private QRBANK_AUTH_RATE_LIMIT_SECRET of at least 32 characters.")
         cookie_setting = env.get("QRBANK_SESSION_COOKIE_SECURE", "").strip().lower()
         if "QRBANK_SESSION_COOKIE_SECURE" in env and cookie_setting not in {"1", "true", "yes", "on"}:
             problems.append("Production session cookies cannot be marked insecure.")

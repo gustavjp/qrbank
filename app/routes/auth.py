@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth_context import current_user_from_request
+from app.auth_rate_limit import limit_account_email, limit_credentials
 from app.config import settings
 from app.csrf import csrf_token_for_request, set_csrf_cookie, validate_csrf
 from app.database import get_db
@@ -61,7 +62,7 @@ def _form_response(
     return response
 
 
-def _private_reset_form_response(request: Request, **kwargs):
+def _private_token_form_response(request: Request, **kwargs):
     response = _form_response(request, **kwargs)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -90,7 +91,9 @@ def register_page(request: Request, db: Session = Depends(get_db)):
     return _form_response(request, template_name="register.html")
 
 
-@router.post("/auth/register", dependencies=[Depends(_require_teacher_registration)])
+@router.post(
+    "/auth/register", dependencies=[Depends(_require_teacher_registration), Depends(limit_account_email)]
+)
 def register(
     request: Request,
     email: str = Form(...),
@@ -147,7 +150,7 @@ def check_email(request: Request):
     return _form_response(request, template_name="check_email.html")
 
 
-@router.post("/auth/resend-verification")
+@router.post("/auth/resend-verification", dependencies=[Depends(limit_account_email)])
 def resend_verification(
     request: Request,
     email: str = Form(...),
@@ -181,7 +184,7 @@ def resend_verification(
 
 @router.get("/auth/verify-email")
 def verify_email_page(request: Request, token: str):
-    return _form_response(
+    return _private_token_form_response(
         request,
         template_name="verify_email.html",
         context={"verification_token": token},
@@ -202,7 +205,7 @@ def verify_email(
         db.commit()
     except InvalidVerificationTokenError:
         db.rollback()
-        return _form_response(
+        return _private_token_form_response(
             request,
             template_name="verification_invalid.html",
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -211,6 +214,7 @@ def verify_email(
     return RedirectResponse(
         "/auth/login?verified=1",
         status_code=status.HTTP_303_SEE_OTHER,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
 
 
@@ -231,7 +235,7 @@ def forgot_password_page(request: Request):
     return _form_response(request, template_name="forgot_password.html")
 
 
-@router.post("/auth/forgot-password")
+@router.post("/auth/forgot-password", dependencies=[Depends(limit_account_email)])
 def request_password_reset(
     request: Request,
     email: str = Form(...),
@@ -272,14 +276,14 @@ def password_reset_requested_page(request: Request):
 
 @router.get("/auth/reset-password")
 def reset_password_page(request: Request, token: str):
-    return _private_reset_form_response(
+    return _private_token_form_response(
         request,
         template_name="reset_password.html",
         context={"reset_token": token},
     )
 
 
-@router.post("/auth/reset-password")
+@router.post("/auth/reset-password", dependencies=[Depends(limit_credentials)])
 def reset_password(
     request: Request,
     token: str = Form(...),
@@ -290,7 +294,7 @@ def reset_password(
 ):
     validate_csrf(request, csrf_token)
     if password != password_confirm:
-        return _private_reset_form_response(
+        return _private_token_form_response(
             request,
             template_name="reset_password.html",
             context={"reset_token": token, "error": "Passwords do not match."},
@@ -302,7 +306,7 @@ def reset_password(
         db.commit()
     except WeakPasswordError as exc:
         db.rollback()
-        return _private_reset_form_response(
+        return _private_token_form_response(
             request,
             template_name="reset_password.html",
             context={"reset_token": token, "error": str(exc)},
@@ -310,7 +314,7 @@ def reset_password(
         )
     except (InvalidPasswordResetTokenError, ValueError):
         db.rollback()
-        return _private_reset_form_response(
+        return _private_token_form_response(
             request,
             template_name="password_reset_invalid.html",
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -336,7 +340,7 @@ def reset_password(
     return response
 
 
-@router.post("/auth/login")
+@router.post("/auth/login", dependencies=[Depends(limit_credentials)])
 def login(
     request: Request,
     email: str = Form(...),

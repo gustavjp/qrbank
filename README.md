@@ -407,6 +407,18 @@ CSRF-validated, and backed by PostgreSQL transactions.
 
 ## Release checks
 
+Production shares authentication request counters in PostgreSQL across web
+workers. Set `QRBANK_AUTH_RATE_LIMIT_SECRET` to a separately generated strong
+secret, shared by all application workers and kept outside source control.
+The app requires it and stores only keyed, pseudonymous client-network
+identifiers and counters, not raw addresses, emails, or passwords. The fixed
+five-minute budgets are shared across sign-in/reset submissions (20) and
+registration/resend/forgot-password requests (8) per network identifier.
+They are a first layer against repeated attempts, not a substitute for edge
+abuse controls. Keep the web listener private and trust forwarding headers only
+from the local reverse proxy. Expired bucket rows are pruned in bounded batches
+during auth traffic.
+
 Public teacher self-registration is closed by default in production. Sign-in and
 account recovery still work for existing accounts. Set
 `QRBANK_REGISTRATION_ENABLED=true` only in an approved environment after
