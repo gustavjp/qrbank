@@ -47,6 +47,41 @@ def _postgres_client(program, url, *args, **streams):
     )
 
 
+def _upgrade(url, revision):
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", revision],
+        check=True, timeout=60,
+        env={**os.environ, "QRBANK_DATABASE_URL": url.render_as_string(hide_password=False)},
+    )
+
+
+def _seed_legacy_ledger(source):
+    """Before revision 0011 there was no manual_category column."""
+    ids = {name: uuid4() for name in ("room", "student", "enrollment", "request", "entry")}
+    with source.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO classrooms (id, name, school_year)
+            VALUES (:room, 'Legacy test classroom', '2026-2027')
+        """), ids)
+        conn.execute(text("INSERT INTO students (id) VALUES (:student)"), ids)
+        conn.execute(text("""
+            INSERT INTO enrollments (id, classroom_id, student_id, student_code, current_balance)
+            VALUES (:enrollment, :room, :student, '01', 11)
+        """), ids)
+        conn.execute(text("""
+            INSERT INTO financial_requests
+                (id, classroom_id, idempotency_key, request_kind, request_fingerprint, status, completed_at)
+            VALUES (:request, :room, 'legacy-synthetic', 'manual', decode('00', 'hex'), 'completed', CURRENT_TIMESTAMP)
+        """), ids)
+        conn.execute(text("""
+            INSERT INTO financial_transactions
+                (id, classroom_id, enrollment_id, financial_request_id, transaction_type, source,
+                 amount, balance_before, balance_after, student_code_snapshot, note)
+            VALUES (:entry, :room, :enrollment, :request, 'manual', 'manual', 11, 0, 11, '01', 'Original note')
+        """), ids)
+    return ids
+
+
 def _seed(source):
     result = []
     with Session(source) as db, db.begin():
@@ -67,7 +102,7 @@ def _seed(source):
 
 
 @pytest.mark.skipif(os.environ.get("QRBANK_TEST_BACKUP_RESTORE") != "1", reason="requires disposable PostgreSQL")
-def test_custom_format_backup_restores_balances_and_archive_protection(tmp_path):
+def test_populated_legacy_database_upgrades_and_restores(tmp_path):
     # Refuse non-test targets before creating connections. The base test DB is
     # only a maintenance connection; no backup or restore runs against it.
     base = make_url(os.environ["QRBANK_DATABASE_URL"])
@@ -90,11 +125,9 @@ def test_custom_format_backup_restores_balances_and_archive_protection(tmp_path)
         restored = create_engine(restore_url)
         cleanup.callback(restored.dispose)
         cleanup.callback(source.dispose)
-        subprocess.run(
-            [sys.executable, "-m", "alembic", "upgrade", "head"],
-            check=True, timeout=60,
-            env={**os.environ, "QRBANK_DATABASE_URL": source_url.render_as_string(hide_password=False)},
-        )
+        _upgrade(source_url, "0010_financial_hardening")
+        legacy = _seed_legacy_ledger(source)
+        _upgrade(source_url, "head")
         archived, active = _seed(source)
         dump = tmp_path / "synthetic.dump"
         with dump.open("wb") as output:
@@ -107,6 +140,11 @@ def test_custom_format_backup_restores_balances_and_archive_protection(tmp_path)
 
         assert not any(audit_integrity(restored).values())
         with Session(restored) as db:
+            legacy_entry = db.get(FinancialTransaction, legacy["entry"])
+            assert legacy_entry.manual_category == "general"
+            assert (legacy_entry.amount, legacy_entry.balance_before, legacy_entry.balance_after) == (11, 0, 11)
+            assert legacy_entry.note == "Original note"
+            assert db.get(Enrollment, legacy["enrollment"]).current_balance == 11
             for owner_id, room_id, enrollment_id, balance in (archived, active):
                 room = db.get(Classroom, room_id)
                 is_archived = room_id == archived[1]
