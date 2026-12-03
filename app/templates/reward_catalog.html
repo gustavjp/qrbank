@@ -3,6 +3,7 @@
 {% block content %}
 <p><a href="/classrooms/{{ classroom.id }}">← {{ classroom.name }}</a></p>
 <h1>Classroom Rewards</h1>
+{% if purchase_error %}<p class="error" role="alert">{{ purchase_error }}</p>{% endif %}
 <p><a href="/classrooms/{{ classroom.id }}/reward-purchases">View reward purchases and manage fulfillment</a></p>
 <p class="muted">Configure classroom rewards and their point prices, then purchase them for active students. Purchases deduct points and create permanent financial and purchase records. Optional inventory tracking keeps an auditable stock count.</p>
 {% if purchased %}<p class="success">Reward purchased and recorded in the ledger.</p>{% endif %}
@@ -39,7 +40,7 @@
           <label>Purchase for student
             <select name="enrollment_id" required>
               {% for enrollment in enrollments %}
-                <option value="{{ enrollment.id }}">{{ enrollment.student_code }}</option>
+                <option value="{{ enrollment.id }}" {% if reward.id == selected_reward_id and enrollment.id == selected_enrollment_id %}selected{% endif %}>{{ enrollment.student_code }}</option>
               {% endfor %}
             </select>
           </label>

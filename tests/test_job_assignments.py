@@ -178,6 +178,16 @@ def test_duplicate_active_pair_is_rejected_but_reassignment_after_end_keeps_hist
     assert _assign(client, classroom_id, student_id, job_id).status_code == 303
     first = _assignment(engine, classroom_id, student_id, job_id)
     assert _assign(client, classroom_id, student_id, job_id).status_code == 409
+    duplicate = client.post(
+        f"/classrooms/{classroom_id}/job-assignments/new",
+        headers={"Accept": "text/html"},
+        data={"enrollment_id": str(student_id), "job_id": str(job_id),
+              "csrf_token": _csrf(client)},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.headers["content-type"].startswith("text/html")
+    assert "Student Job Assignments" in duplicate.text
+    assert "This student already has this job." in duplicate.text
     assert _end(client, classroom_id, first.id).status_code == 303
     assert _end(client, classroom_id, first.id).status_code == 303
     assert _assign(client, classroom_id, student_id, job_id).status_code == 303
@@ -221,6 +231,18 @@ def test_inactive_jobs_and_students_block_new_assignments_but_can_be_ended(engin
     }).status_code == 303
     assert _assign(client, classroom_id, student_id, inactive_job_id).status_code == 400
     assert _assign(client, classroom_id, inactive_student_id, job_id).status_code == 400
+    for enroll, job, message in (
+        (student_id, inactive_job_id, "cannot assign an inactive job"),
+        (inactive_student_id, job_id, "cannot assign a job to an inactive student"),
+    ):
+        stale = client.post(
+            f"/classrooms/{classroom_id}/job-assignments/new",
+            headers={"Accept": "text/html"},
+            data={"enrollment_id": str(enroll), "job_id": str(job),
+                  "csrf_token": _csrf(client)},
+        )
+        assert stale.status_code == 400
+        assert "Student Job Assignments" in stale.text and message in stale.text
 
     # Ending remains possible even after a previously assigned student and job are disabled.
     assert client.post(f"/classrooms/{classroom_id}/jobs/{job_id}/active", data={

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Request not completed · QRBank{% endblock %}
+{% block content %}
+<h1>QRBank couldn’t complete this request</h1>
+<p class="error" role="alert">{{ message }}</p>
+<p><a href="{{ return_path }}">{{ return_label }}</a></p>
+{% endblock %}

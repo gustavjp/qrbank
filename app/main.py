@@ -5,7 +5,13 @@ from gzip import decompress
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.browser_errors import (
+    browser_http_error, browser_unexpected_error, browser_validation_error,
+)
 
 from app.database import database_is_ready
 from app.routes.actions import router as action_router
@@ -28,6 +34,11 @@ app = FastAPI(
     version="0.1.0",
     docs_url=None,
     redoc_url=None,
+    exception_handlers={
+        StarletteHTTPException: browser_http_error,
+        RequestValidationError: browser_validation_error,
+        Exception: browser_unexpected_error,
+    },
 )
 
 app.include_router(action_router)
