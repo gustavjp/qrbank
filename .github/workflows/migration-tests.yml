@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "app/**"
+      - "deploy/**"
       - "alembic.ini"
       - "pyproject.toml"
       - "migrations/**"
@@ -44,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -e ".[dev]"
       - name: Compile Python
-        run: python -m compileall app migrations tests
+        run: python -m compileall app deploy migrations tests
       - name: Upgrade to head
         run: alembic upgrade head
       - name: Development downgrade to base
