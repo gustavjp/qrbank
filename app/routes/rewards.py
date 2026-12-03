@@ -44,12 +44,16 @@ def _user(request: Request, db: Session):
     return user
 
 
-def _page(request: Request, name: str, context: dict):
+def _page(request: Request, name: str, context: dict, *, status_code: int = 200):
     token = csrf_token_for_request(request)
     response = templates.TemplateResponse(
         request=request, name=name, context={"csrf_token": token, **context},
+        status_code=status_code,
     )
     set_csrf_cookie(response, token)
+    if status_code >= 400:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers.add_vary_header("Accept")
     return response
 
 
@@ -88,6 +92,15 @@ def reward_catalog(
     purchased: int = 0, replayed: int = 0,
     db: Session = Depends(get_db),
 ):
+    return catalog_response(classroom_id, request, db, purchased=bool(purchased), replayed=bool(replayed))
+
+
+def catalog_response(
+    classroom_id: uuid.UUID, request: Request, db: Session, *,
+    purchased: bool = False, replayed: bool = False, purchase_error: str | None = None,
+    selected_reward_id: uuid.UUID | None = None, selected_enrollment_id: uuid.UUID | None = None,
+    status_code: int = 200,
+):
     user = _user(request, db)
     try:
         catalog = list_rewards(db, user_id=user.id, classroom_id=classroom_id)
@@ -118,8 +131,9 @@ def reward_catalog(
         },
         "classroom_timezone": timezone_name,
         "purchase_request_ids": {r.id: uuid.uuid4() for r in catalog.rewards},
-        "purchased": bool(purchased), "replayed": bool(replayed),
-    })
+        "purchased": purchased, "replayed": replayed, "purchase_error": purchase_error,
+        "selected_reward_id": selected_reward_id, "selected_enrollment_id": selected_enrollment_id,
+    }, status_code=status_code)
 
 
 @router.post("/new")

@@ -3,6 +3,7 @@
 {% block content %}
 <p><a href="/classrooms/{{ classroom.id }}/jobs">← Classroom Jobs</a></p>
 <h1>Student Job Assignments</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <p class="muted">Students may hold multiple jobs. An assignment starts on the classroom-local date; ending it preserves its history. No wages or point transfers occur on this page.</p>
 
 {% if selected_enrollment_id %}
@@ -24,7 +25,7 @@
   <label>Active job
     <select name="job_id" required>
       {% for job in active_jobs %}
-      <option value="{{ job.id }}">{{ job.job_code }} — {{ job.name }} ({{ job.weekly_wage }} per week)</option>
+      <option value="{{ job.id }}" {% if job.id == selected_job_id %}selected{% endif %}>{{ job.job_code }} — {{ job.name }} ({{ job.weekly_wage }} per week)</option>
       {% endfor %}
     </select>
   </label>

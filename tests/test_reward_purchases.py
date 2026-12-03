@@ -295,6 +295,36 @@ def test_insufficient_funds_even_when_negative_balances_are_allowed(engine):
         assert db.get(Enrollment, student).current_balance == 5
 
 
+def test_browser_insufficient_points_keeps_both_purchase_pages_and_preserves_stock(engine):
+    client, owner = _client(engine)
+    classroom = _classroom(engine, owner)
+    student = _enrollment(engine, classroom, balance=15)
+    reward = _reward(engine, classroom, price=25, stock=3, owner=owner)
+    sources = [
+        (f"/classrooms/{classroom}/rewards",
+         f"/classrooms/{classroom}/rewards/{reward}/purchase",
+         {"enrollment_id": str(student)}, "Classroom Rewards"),
+        (f"/classrooms/{classroom}/students/{student}",
+         f"/classrooms/{classroom}/students/{student}/rewards/purchase",
+         {"reward_id": str(reward)}, "Current balance"),
+    ]
+    for page, endpoint, fields, heading in sources:
+        assert client.get(page).status_code == 200
+        response = client.post(endpoint, headers={"Accept": "text/html"}, data={
+            **fields, "expected_price": "25", "request_id": str(uuid.uuid4()),
+            "csrf_token": _csrf(client),
+        })
+        assert response.status_code == 422
+        assert response.headers["content-type"].startswith("text/html")
+        assert "This reward costs 25 points. The student has 15 and needs 10 more." in response.text
+        assert heading in response.text
+    assert not _rows(engine, FinancialTransaction, classroom)
+    assert not _rows(engine, RewardPurchase, classroom)
+    with Session(engine) as db:
+        assert db.get(Enrollment, student).current_balance == 15
+        assert db.get(Reward, reward).quantity_available == 3
+
+
 def test_inactive_student_and_zero_stock_cannot_purchase(engine):
     client, owner = _client(engine)
     classroom = _classroom(engine, owner)

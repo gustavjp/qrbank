@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth_context import current_user_from_request
+from app.browser_errors import wants_browser_error
 from app.csrf import csrf_token_for_request, set_csrf_cookie, validate_csrf
 from app.database import get_db
 from app.services.classrooms import ClassroomNotFoundError, ClassroomPermissionError
@@ -35,18 +36,23 @@ def _user(request: Request, db: Session):
     return user
 
 
-def _page(request: Request, name: str, context: dict):
+def _page(request: Request, name: str, context: dict, *, status_code: int = 200):
     token = csrf_token_for_request(request)
     response = templates.TemplateResponse(
         request=request, name=name, context={"csrf_token": token, **context},
+        status_code=status_code,
     )
     set_csrf_cookie(response, token)
+    if status_code >= 400:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers.add_vary_header("Accept")
     return response
 
 
 def _submit(
     request: Request, db: Session, csrf_token: str,
     operation: Callable[[], object], destination: str,
+    on_form_error: Callable[[int, str], object],
 ):
     validate_csrf(request, csrf_token)
     try:
@@ -60,9 +66,13 @@ def _submit(
         raise HTTPException(status_code=403, detail="owner or teacher permission is required")
     except JobAssignmentValidationError as exc:
         db.rollback()
+        if wants_browser_error(request):
+            return on_form_error(400, str(exc))
         raise HTTPException(status_code=400, detail=str(exc))
     except IntegrityError:
         db.rollback()
+        if wants_browser_error(request):
+            return on_form_error(409, "This student already has this job.")
         raise HTTPException(status_code=409, detail="this student already has an active assignment to that job")
     return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
 
@@ -71,6 +81,14 @@ def _submit(
 def assignment_catalog(
     classroom_id: uuid.UUID, request: Request,
     enrollment_id: uuid.UUID | None = None, db: Session = Depends(get_db),
+):
+    return _catalog_response(classroom_id, request, enrollment_id, db)
+
+
+def _catalog_response(
+    classroom_id: uuid.UUID, request: Request, enrollment_id: uuid.UUID | None,
+    db: Session, *, error: str | None = None, status_code: int = 200,
+    selected_job_id: uuid.UUID | None = None,
 ):
     user = _user(request, db)
     try:
@@ -87,7 +105,8 @@ def assignment_catalog(
         "active_jobs": catalog.active_jobs,
         "selected_enrollment_id": catalog.selected_enrollment_id,
         "can_manage": catalog.access.membership.role in MANAGER_ROLES,
-    })
+        "error": error, "selected_job_id": selected_job_id,
+    }, status_code=status_code)
 
 
 @router.post("/new")
@@ -104,6 +123,10 @@ def new_assignment(
             enrollment_id=enrollment_id, job_id=job_id,
         ),
         f"/classrooms/{classroom_id}/job-assignments?enrollment_id={enrollment_id}",
+        lambda code, msg: _catalog_response(
+            classroom_id, request, enrollment_id, db, error=msg, status_code=code,
+            selected_job_id=job_id,
+        ),
     )
 
 
@@ -121,4 +144,7 @@ def end_assignment(
             assignment_id=assignment_id,
         ),
         f"/classrooms/{classroom_id}/job-assignments",
+        lambda code, msg: _catalog_response(
+            classroom_id, request, None, db, error=msg, status_code=code,
+        ),
     )

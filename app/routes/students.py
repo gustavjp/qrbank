@@ -71,6 +71,9 @@ def _form_response(
         status_code=status_code,
     )
     set_csrf_cookie(response, csrf_token)
+    if status_code >= 400:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers.add_vary_header("Accept")
     return response
 
 

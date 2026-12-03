@@ -375,6 +375,7 @@
     try {
       const response = await fetch(form.action, {
         method: "POST", body: requestData, credentials: "same-origin",
+        headers: {Accept: "text/html"},
       });
       if (response.redirected) {
         window.location.assign(response.url);

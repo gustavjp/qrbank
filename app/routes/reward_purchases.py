@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -8,11 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth_context import current_user_from_request
+from app.browser_errors import wants_browser_error
 from app.csrf import csrf_token_for_request, set_csrf_cookie, validate_csrf
 from app.database import get_db
 from app.models.auth import User
 from app.models.reward_purchase import RewardFulfillmentEvent, RewardPurchase
 from app.models.student import Enrollment
+from app.routes.rewards import catalog_response
+from app.routes.students import _detail_response
 from app.services.classrooms import (
     ClassroomNotFoundError, ClassroomPermissionError, require_classroom_access,
 )
@@ -52,6 +56,7 @@ def _purchase(
     expected_price: int,
     request_id: uuid.UUID,
     redirect_path: str,
+    on_form_error: Callable[[uuid.UUID, str], object],
 ):
     user = current_user_from_request(request, db)
     if user is None:
@@ -81,6 +86,13 @@ def _purchase(
         raise
 
     if result.rejection_code is not None:
+        if wants_browser_error(request):
+            message = REJECTION_MESSAGES.get(result.rejection_code, "Purchase rejected; no points changed.")
+            if result.rejection_code == "insufficient_balance" and not result.replayed:
+                balance = result.balance_after
+                message = (f"This reward costs {expected_price} points. The student has {balance} "
+                           f"and needs {expected_price - balance} more.")
+            return on_form_error(user.id, message)
         raise HTTPException(
             status_code=422,
             detail=REJECTION_MESSAGES.get(result.rejection_code, "Purchase rejected; no points changed."),
@@ -103,6 +115,10 @@ def purchase_from_student(
         classroom_id=classroom_id, enrollment_id=enrollment_id,
         reward_id=reward_id, expected_price=expected_price, request_id=request_id,
         redirect_path=f"/classrooms/{classroom_id}/students/{enrollment_id}",
+        on_form_error=lambda user_id, msg: _detail_response(
+            request, db=db, user_id=user_id, classroom_id=classroom_id,
+            enrollment_id=enrollment_id, financial_error=msg, status_code=422,
+        ),
     )
 
 
@@ -118,6 +134,10 @@ def purchase_from_catalog(
         classroom_id=classroom_id, enrollment_id=enrollment_id,
         reward_id=reward_id, expected_price=expected_price, request_id=request_id,
         redirect_path=f"/classrooms/{classroom_id}/rewards",
+        on_form_error=lambda _user_id, msg: catalog_response(
+            classroom_id, request, db, purchase_error=msg, status_code=422,
+            selected_reward_id=reward_id, selected_enrollment_id=enrollment_id,
+        ),
     )
 
 
