@@ -54,3 +54,8 @@ jobs:
         run: alembic upgrade head
       - name: Run test suite
         run: pytest
+      - name: Rehearse custom-format backup and restore
+        env:
+          QRBANK_TEST_BACKUP_RESTORE: "1"
+          QRBANK_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: pytest -q tests/test_backup_restore.py
