@@ -82,10 +82,12 @@ def select_classroom_behavior(
     behavior_type: str = "",
     date_from: date | None = None,
     date_to: date | None = None,
+    include_archived_classroom: bool = False,
 ) -> BehaviorHistorySelection:
     """Authorize and build the shared, classroom-scoped behavior filter query."""
     enrollment_selection = select_classroom_enrollments(
         db, user_id=user_id, classroom_id=classroom_id,
+        include_archived_classroom=include_archived_classroom,
     )
     if behavior_type and behavior_type not in BEHAVIOR_TYPES:
         raise BehaviorHistoryValidationError("invalid behavior type filter")

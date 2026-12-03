@@ -411,7 +411,7 @@ Only the classroom owner can archive it. Archiving stops edits, QR scans and
 scheduled classroom payments without deleting the roster, ledger, or other
 classroom records. There is no reopen button. Members who still have access
 can find it under **Archived classrooms** on the dashboard and download the
-final roster and full ledger. The database serializes the archive with writes
+final roster, full ledger, and behavior history. The database serializes the archive with writes
 already in progress and rejects classroom record changes after the cutoff.
 
 ## Release checks

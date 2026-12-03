@@ -128,6 +128,7 @@ def classroom_behavior_csv(
     filters = {
         "user_id": user.id,
         "classroom_id": classroom_id,
+        "include_archived_classroom": True,
         "enrollment_id": enrollment_id,
         "behavior_type": behavior_type,
     }

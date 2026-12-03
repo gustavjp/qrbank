@@ -42,6 +42,25 @@ $isolated = @{
     QRBANK_AUTH_RATE_LIMIT_SECRET = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 }
 
+function Stop-RehearsalProcess {
+    param([System.Diagnostics.Process]$OwnedProcess)
+    if ($null -eq $OwnedProcess) { return }
+    $processId = $OwnedProcess.Id
+    try {
+        if (-not $OwnedProcess.HasExited) { $OwnedProcess.Kill() }
+    } catch {
+        # A wrapper may exit by itself when its Python child is stopped.
+        # Never reissue a kill by PID after that race.
+        if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { throw }
+        return
+    }
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        if (-not (Get-Process -Id $processId -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw 'Rehearsal process did not stop.'
+}
+
 $previous = @{}
 $server = $null
 $webProcess = $null
@@ -108,13 +127,10 @@ try {
     Write-Host 'Rehearsal passed: loopback startup, health, readiness, closed signup, and ledger audit.'
 } finally {
     try {
-        if ($webProcess -and -not $webProcess.HasExited) {
-            Stop-Process -InputObject $webProcess -ErrorAction SilentlyContinue
-            if (-not $webProcess.WaitForExit(5000)) { throw 'Rehearsal Python child did not stop.' }
-        }
-        if ($server -and -not $server.HasExited) {
-            Stop-Process -InputObject $server -ErrorAction SilentlyContinue
-            if (-not $server.WaitForExit(5000)) { throw 'Rehearsal web process did not stop.' }
+        try {
+            Stop-RehearsalProcess -OwnedProcess $webProcess
+        } finally {
+            Stop-RehearsalProcess -OwnedProcess $server
         }
     } finally {
         foreach ($name in $previous.Keys) {
