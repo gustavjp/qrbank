@@ -20,6 +20,7 @@ def production(monkeypatch):
         "QRBANK_SMTP_SECURITY": "starttls",
         "QRBANK_SMTP_PORT": "587",
         "QRBANK_SESSION_COOKIE_SECURE": "true",
+        "QRBANK_AUTH_RATE_LIMIT_SECRET": "abcdefghijklmnopqrstuvwxyz0123456789",
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)

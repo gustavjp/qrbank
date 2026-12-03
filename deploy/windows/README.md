@@ -133,7 +133,8 @@ The application can use an SMTP provider supporting authenticated TLS. Set
 | `QRBANK_SMTP_PASSWORD` | Provider's SMTP secret or app password |
 | `QRBANK_SMTP_FROM_ADDRESS` | Verified sender mailbox, such as `no-reply@your-domain` |
 
-Never commit SMTP credentials or put them in PowerShell history. Configure
+Never commit SMTP credentials or put them in PowerShell history. Generate a separate key with `python -c "import secrets; print(secrets.token_hex(32))"`
+and store it privately as `QRBANK_AUTH_RATE_LIMIT_SECRET` outside the repository. Configure
 `QRBANK_ENVIRONMENT=production`, `QRBANK_PUBLIC_BASE_URL` to the real HTTPS
 site origin, and secure session cookies. Verify SPF, DKIM and DMARC per your
 provider's instructions, and test actual inbox delivery before opening signups.

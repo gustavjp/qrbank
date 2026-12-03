@@ -82,6 +82,7 @@ def test_production_smtp_configuration_passes_local_preflight() -> None:
         "QRBANK_SMTP_HOST": "smtp.example.test",
         "QRBANK_SMTP_USERNAME": "user",
         "QRBANK_SMTP_PASSWORD": "test-only-secret",
+        "QRBANK_AUTH_RATE_LIMIT_SECRET": "abcdefghijklmnopqrstuvwxyz0123456789",
         "QRBANK_SMTP_FROM_ADDRESS": "no-reply@example.test",
         "QRBANK_SMTP_SECURITY": "starttls",
         "QRBANK_SMTP_PORT": "587",

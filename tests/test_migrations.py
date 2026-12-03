@@ -138,12 +138,13 @@ def test_schema_is_at_head(engine) -> None:
         "automation_runs",
         "scheduled_payments",
         "admin_audit_events",
+        "auth_request_buckets",
     }
     assert expected <= tables
 
     with engine.connect() as conn:
         revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0011_manual_financial_category"
+    assert revision == "0012_auth_request_buckets"
 
 
 def test_classroom_starting_balance_default_is_zero(engine) -> None:

@@ -39,6 +39,7 @@ $isolated = @{
     QRBANK_SMTP_FROM_ADDRESS      = 'no-reply@example.test'
     QRBANK_SESSION_COOKIE_SECURE  = 'true'
     QRBANK_REGISTRATION_ENABLED   = 'false'
+    QRBANK_AUTH_RATE_LIMIT_SECRET = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 }
 
 $previous = @{}
