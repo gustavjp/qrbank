@@ -135,6 +135,7 @@ def classroom_transactions_csv(
     filters = {
         "user_id": user.id,
         "classroom_id": classroom_id,
+        "include_archived_classroom": True,
         "enrollment_id": enrollment_id,
         "transaction_type": transaction_type,
         "source": source,

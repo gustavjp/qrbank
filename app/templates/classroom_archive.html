@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Archived classroom · QRBank{% endblock %}
+{% block content %}
+<p><a href="/dashboard">← Dashboard</a></p>
+<h1>{{ classroom.name }}</h1>
+<p>{{ classroom.school_year }} · Archived · Read only</p>
+<p>Archived on {{ classroom.archived_at.strftime("%Y-%m-%d") }} (UTC).</p>
+<ul>
+  <li>Student enrollments: {{ totals.students }}</li>
+  <li>Total balance across enrollments: {{ totals.balance }}</li>
+  <li>Ledger transactions: {{ totals.transactions }}</li>
+  <li>Behavior records retained: {{ totals.behavior }}</li>
+  <li>Reward purchases retained: {{ totals.rewards }}</li>
+</ul>
+<p><a href="/classrooms/{{ classroom.id }}/students/export.csv?show=all">Download final roster and balances (CSV)</a></p>
+<p><a href="/classrooms/{{ classroom.id }}/transactions/export.csv">Download classroom ledger (CSV)</a></p>
+{% endblock %}

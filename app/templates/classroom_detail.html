@@ -46,4 +46,13 @@
 <p>Timezone: <strong>{{ settings.timezone }}</strong></p>
 
 <p class="links"><a href="/classrooms/{{ classroom.id }}/settings">View classroom settings</a></p>
+{% if access.membership.role == "owner" %}
+<h2>Archive this classroom</h2>
+<p>Archiving stops scans, edits, and automatic payments. The roster and ledger stay available as read-only exports. The classroom cannot be reopened from the app.</p>
+<form method="post" action="/classrooms/{{ classroom.id }}/archive">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label><input type="checkbox" name="confirmed" value="yes" required> I want to archive this classroom.</label>
+  <button type="submit" class="secondary">Archive classroom</button>
+</form>
+{% endif %}
 {% endblock %}

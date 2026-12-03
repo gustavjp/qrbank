@@ -35,7 +35,16 @@
     {% endfor %}
   </div>
 {% else %}
-  <p class="muted">No classrooms yet. Create your first classroom to begin.</p>
+  <p class="muted">No active classrooms. Create a classroom to begin.</p>
+{% endif %}
+
+{% if archived_classroom_access %}
+<h2>Archived classrooms</h2>
+<ul>
+{% for item in archived_classroom_access %}
+  <li><a href="/classrooms/{{ item.classroom.id }}/archive">{{ item.classroom.name }}</a> ({{ item.classroom.school_year }})</li>
+{% endfor %}
+</ul>
 {% endif %}
 
 <form method="post" action="/auth/logout">

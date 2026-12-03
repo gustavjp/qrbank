@@ -10,6 +10,7 @@ on:
       - "pyproject.toml"
       - "tests/test_production_start.py"
       - "tests/test_auth_rate_limit.py"
+      - "tests/test_classroom_archive.py"
       - ".github/workflows/windows-launch.yml"
   workflow_dispatch:
 
@@ -82,4 +83,4 @@ jobs:
       - name: Test Windows web, roster import, and weekly scheduling
         shell: pwsh
         run: |
-          python -m pytest tests/test_production_start.py tests/test_auth_rate_limit.py tests/test_system_routes.py tests/test_roster_imports.py tests/test_weekly_allowances.py tests/test_weekly_wages.py
+          python -m pytest tests/test_production_start.py tests/test_auth_rate_limit.py tests/test_system_routes.py tests/test_roster_imports.py tests/test_classroom_archive.py tests/test_weekly_allowances.py tests/test_weekly_wages.py

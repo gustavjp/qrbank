@@ -15,6 +15,8 @@ from app.services.classrooms import (
     ClassroomNotFoundError,
     ClassroomPermissionError,
     ClassroomValidationError,
+    archive_classroom,
+    archived_classroom_summary,
     create_classroom_for_owner,
     get_classroom_settings,
     require_classroom_access,
@@ -186,6 +188,55 @@ def classroom_detail(
             == str(classroom_id),
         },
     )
+
+
+@router.post("/{classroom_id}/archive")
+def archive_classroom_route(
+    classroom_id: uuid.UUID, request: Request, confirmed: str = Form(""),
+    csrf_token: str = Form(...), db: Session = Depends(get_db),
+):
+    validate_csrf(request, csrf_token)
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    if confirmed != "yes":
+        raise HTTPException(status_code=400, detail="Confirm that you want to archive this classroom.")
+    try:
+        archive_classroom(db, user_id=user.id, classroom_id=classroom_id)
+        db.commit()
+    except ClassroomNotFoundError:
+        db.rollback()
+        raise _not_found()
+    except ClassroomPermissionError:
+        db.rollback()
+        raise HTTPException(status_code=403, detail="owner permission is required")
+
+    response = RedirectResponse(f"/classrooms/{classroom_id}/archive", status_code=303)
+    if request.cookies.get(app_settings.active_classroom_cookie_name) == str(classroom_id):
+        response.delete_cookie(
+            app_settings.active_classroom_cookie_name, path="/",
+            httponly=True, secure=app_settings.session_cookie_secure, samesite="lax",
+        )
+    return response
+
+
+@router.get("/{classroom_id}/archive")
+def archived_classroom_route(
+    classroom_id: uuid.UUID, request: Request, db: Session = Depends(get_db),
+):
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    try:
+        access, totals = archived_classroom_summary(db, user_id=user.id, classroom_id=classroom_id)
+    except ClassroomNotFoundError:
+        raise _not_found()
+    response = _form_response(
+        request, template_name="classroom_archive.html",
+        context={"classroom": access.classroom, "totals": totals},
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.get("/{classroom_id}/settings")
