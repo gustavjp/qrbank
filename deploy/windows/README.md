@@ -154,3 +154,29 @@ provider's instructions, and test actual inbox delivery before opening signups.
 
 **Never open teacher registration or enter real student information during this
 preview phase.**
+
+## Guarded production web command
+
+Use a separate release checkout and test database for the first rehearsal.
+With the production environment populated by the deployment operator, run from
+the release checkout:
+
+```powershell
+.\.venv\Scripts\python.exe -m deploy.start_production --check-only
+.\.venv\Scripts\python.exe -m deploy.start_production
+```
+
+The guard checks the intended HTTPS origin, secure cookies, SMTP configuration,
+and exact Alembic schema revision before listening. It does not migrate the
+database or make an SMTP connection. The web listener uses **127.0.0.1:8001**
+so it does not replace the existing preview on port 8000. It trusts forwarding
+headers only from the local reverse proxy and does not write request URLs to its
+access log. On a host-level deployment, use a separate low-privilege startup
+task with protected configuration; do not reuse the preview task or store
+credentials in its arguments.
+
+Before exposing a candidate through Caddy, keep the current public
+configuration backed up, validate the proposed configuration, and keep
+registration closed until the environment has passed the release checks.
+Ensure any reverse-proxy access logs also omit email verification and reset
+tokens. A valid TLS certificate alone is not proof that production is ready.

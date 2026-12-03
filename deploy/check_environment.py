@@ -44,16 +44,29 @@ def validate_environment(env: Mapping[str, str]) -> list[str]:
     if not base_url:
         problems.append("Set QRBANK_PUBLIC_BASE_URL explicitly.")
     else:
-        parsed_base = urlsplit(base_url)
-        if parsed_base.scheme not in {"http", "https"} or not parsed_base.netloc:
-            problems.append("QRBANK_PUBLIC_BASE_URL must be an absolute http(s) URL.")
-        if environment == "production" and parsed_base.scheme != "https":
+        try:
+            parsed_base = urlsplit(base_url)
+            valid_origin = (
+                parsed_base.scheme in {"http", "https"}
+                and bool(parsed_base.hostname)
+                and parsed_base.port != 0
+                and parsed_base.path in {"", "/"}
+                and parsed_base.username is None
+                and parsed_base.password is None
+                and not any(character.isspace() for character in base_url)
+                and not any(marker in base_url for marker in ("?", "#", "\\"))
+            )
+        except ValueError:
+            valid_origin = False
+        if not valid_origin:
+            problems.append("QRBANK_PUBLIC_BASE_URL must be an absolute http(s) origin, with no path or credentials.")
+        elif environment == "production" and parsed_base.scheme != "https":
             problems.append("Production requires an HTTPS QRBANK_PUBLIC_BASE_URL.")
 
     email_mode = env.get("QRBANK_EMAIL_DELIVERY_MODE", "console").strip().lower()
     if environment == "production":
         cookie_setting = env.get("QRBANK_SESSION_COOKIE_SECURE", "").strip().lower()
-        if cookie_setting in {"0", "false", "no", "off"}:
+        if "QRBANK_SESSION_COOKIE_SECURE" in env and cookie_setting not in {"1", "true", "yes", "on"}:
             problems.append("Production session cookies cannot be marked insecure.")
     if email_mode not in {"console", "smtp"}:
         problems.append("QRBANK_EMAIL_DELIVERY_MODE must be console or smtp.")
