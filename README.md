@@ -283,7 +283,18 @@ Payments use the central financial service with PostgreSQL enrollment row locks,
 per-assignment/week request idempotency, and unique ScheduledPayment records.
 Zero wages consume the week without adding a fake zero-point ledger transaction.
 
-Invoke from a trusted external scheduler rather than a FastAPI web worker:
+Invoke from a trusted external scheduler rather than a FastAPI web worker.
+For one scheduler entry that runs both wages and allowances:
+
+```bash
+python -m app.tasks.weekly_payments
+```
+
+Add `--check-only` to count enabled, active classrooms without posting
+payments; add `--classroom-id <uuid>` to limit the check or scheduled run.
+The combined runner reports the two jobs separately and returns nonzero if
+either job fails. Use the combined entry *or* the two individual commands,
+not both. For wages alone:
 
 ```bash
 python -m app.tasks.weekly_wages
