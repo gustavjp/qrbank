@@ -23,7 +23,7 @@ from app.services.auth import (
     verify_email_token,
 )
 from app.services.behavior_exports import BEHAVIOR_CSV_COLUMNS
-from app.services.classrooms import create_classroom_for_owner
+from app.services.classrooms import archive_classroom, create_classroom_for_owner
 from app.services.financial import (
     post_manual_transaction, post_scanned_action, post_transaction_reversal,
 )
@@ -283,3 +283,30 @@ def test_behavior_export_rejects_bad_filters_and_foreign_students(engine):
         response = client.get(url + "?" + query)
         assert response.status_code == 400, (query, response.text)
     assert client.get(url + f"?enrollment_id={foreign_student}").status_code == 404
+
+
+def test_archived_behavior_csv_requires_current_classroom_membership(engine):
+    owner_client, owner = _actor(engine)
+    member_client, member = _actor(engine)
+    outsider_client, _ = _actor(engine)
+    room = _classroom(engine, owner)
+    student = _student(engine, owner, room)
+    with Session(engine) as db, db.begin():
+        _manual(db, owner, room, student, note="Archived synthetic event")
+        db.add(ClassroomMembership(id=uuid.uuid4(), classroom_id=room, user_id=member, role="teacher"))
+    with Session(engine) as db, db.begin():
+        archive_classroom(db, user_id=owner, classroom_id=room)
+    url = f"/classrooms/{room}/behavior/export.csv"
+    assert url in owner_client.get(f"/classrooms/{room}/archive").text
+    response = member_client.get(url)
+    rows = _rows(response)
+    assert len(rows) == 1
+    assert rows[0]["classroom_id"] == str(room)
+    assert "Archived synthetic event" in response.text
+    assert outsider_client.get(url).status_code == 404
+    with Session(engine) as db, db.begin():
+        membership = db.scalar(select(ClassroomMembership).where(
+            ClassroomMembership.classroom_id == room, ClassroomMembership.user_id == member,
+        ))
+        membership.ended_at = datetime.now(timezone.utc)
+    assert member_client.get(url).status_code == 404
