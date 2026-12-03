@@ -43,6 +43,7 @@ $isolated = @{
 
 $previous = @{}
 $server = $null
+$webProcess = $null
 Push-Location -LiteralPath $repoRoot
 try {
     foreach ($name in $isolated.Keys) {
@@ -62,11 +63,21 @@ try {
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         if ($server.HasExited) { throw 'QRBank exited before the rehearsal checks.' }
         $listeners = @(Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue)
-        if ($listeners.Count -eq 1 -and
-            $listeners[0].OwningProcess -eq $server.Id -and
-            $listeners[0].LocalAddress -eq '127.0.0.1') {
-            $listening = $true
-            break
+        if ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq '127.0.0.1') {
+            $owner = $listeners[0].OwningProcess
+            if ($owner -eq $server.Id) {
+                $listening = $true
+                break
+            }
+            # A Windows virtualenv executable may launch the real Python as a child.
+            $child = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $owner"
+            if ($child -and $child.ParentProcessId -eq $server.Id) {
+                $webProcess = Get-Process -Id $owner -ErrorAction SilentlyContinue
+                if ($webProcess -and -not $webProcess.HasExited) {
+                    $listening = $true
+                    break
+                }
+            }
         }
         Start-Sleep -Milliseconds 300
     }
@@ -96,6 +107,10 @@ try {
     Write-Host 'Rehearsal passed: loopback startup, health, readiness, closed signup, and ledger audit.'
 } finally {
     try {
+        if ($webProcess -and -not $webProcess.HasExited) {
+            Stop-Process -InputObject $webProcess -ErrorAction SilentlyContinue
+            if (-not $webProcess.WaitForExit(5000)) { throw 'Rehearsal Python child did not stop.' }
+        }
         if ($server -and -not $server.HasExited) {
             Stop-Process -InputObject $server -ErrorAction SilentlyContinue
             if (-not $server.WaitForExit(5000)) { throw 'Rehearsal web process did not stop.' }
