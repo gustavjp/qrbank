@@ -149,6 +149,15 @@ and generated from a consistent PostgreSQL snapshot; dangerous spreadsheet
 formula prefixes in text fields are escaped. Student codes such as `01` should
 be imported as text to preserve leading zeros in spreadsheet software.
 
+## Import a student roster
+
+Owners and teachers can choose **Import CSV** from the classroom Students page.
+Upload a UTF-8 CSV with a `student_code` column and optional `display_name`
+column (120 new enrollments and 64 KB max). Leading zeros are retained as sent.
+Each new student starts with the configured classroom balance. An invalid row,
+a duplicate in the file, or a conflict with an existing code rejects the entire
+import. Existing and inactive students are not altered or replaced.
+
 ## Classroom roster and balance CSV export
 
 On a classroom's Students page, select **Active only** or **All**, then use

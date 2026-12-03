@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Import students · QRBank{% endblock %}
+{% block content %}
+<p><a href="/classrooms/{{ classroom.id }}/students">← Students</a></p>
+<h1>Import students</h1>
+<p>Upload a UTF-8 CSV with up to 120 new students (64 KB max). Use <code>student_code</code> as the first column and optionally <code>display_name</code> as the second. Names are optional; student codes are enough.</p>
+<pre>student_code,display_name
+01,
+02,</pre>
+<p>Keep codes as text in your spreadsheet so leading zeros are preserved. The import uses the classroom's starting balance. It does not update existing students. If any row is invalid, nothing is added.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/classrooms/{{ classroom.id }}/students/import" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Roster CSV <input type="file" name="roster" accept=".csv,text/csv" required></label>
+  <button type="submit" class="primary">Import new students</button>
+</form>
+{% endblock %}

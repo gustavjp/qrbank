@@ -8,9 +8,10 @@
     <p class="muted" style="margin-top:0;">{{ classroom.school_year }} · Your role: {{ access.membership.role }}</p>
   </div>
   {% if can_manage %}
-    <a href="/classrooms/{{ classroom.id }}/students/new">Add student</a>
+    <span><a href="/classrooms/{{ classroom.id }}/students/new">Add student</a> · <a href="/classrooms/{{ classroom.id }}/students/import">Import CSV</a></span>
   {% endif %}
 </div>
+{% if imported %}<p class="success">Imported {{ imported }} {{ "student" if imported == 1 else "students" }}.</p>{% endif %}
 
 <p>
   <a href="/classrooms/{{ classroom.id }}/students?show=active">Active only</a>
