@@ -1,0 +1,98 @@
+name: Windows launch rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "app/**"
+      - "migrations/**"
+      - "alembic.ini"
+      - "pyproject.toml"
+      - "tests/test_production_start.py"
+      - ".github/workflows/windows-launch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-rehearsal:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      QRBANK_DATABASE_URL: postgresql+psycopg://postgres:root@127.0.0.1:5432/qrbank_windows_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install project and require classroom time zone data
+        shell: pwsh
+        run: |
+          python -m pip install -e '.[dev]'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from zoneinfo import ZoneInfo, reset_tzpath; reset_tzpath([]); ZoneInfo('America/New_York')"
+      - name: Parse the Windows deployment scripts
+        shell: powershell
+        run: |
+          foreach ($script in Get-ChildItem deploy/windows/*.ps1) {
+            $tokens = $null
+            $parseErrors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile(
+              $script.FullName, [ref]$tokens, [ref]$parseErrors
+            )
+            if ($parseErrors) {
+              $parseErrors | Out-String | Write-Host
+              throw "Could not parse $($script.Name)"
+            }
+          }
+      - name: Start the runner's PostgreSQL and migrate dummy database
+        shell: pwsh
+        run: |
+          # These are the documented defaults of the disposable GitHub-hosted runner.
+          Set-Service postgresql-x64-17 -StartupType Manual
+          Start-Service postgresql-x64-17
+          $env:PGPASSWORD = 'root'
+          & (Join-Path $env:PGBIN 'createdb.exe') -h 127.0.0.1 -U postgres qrbank_windows_ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m alembic upgrade head
+      - name: Verify guarded startup and loopback web routes
+        shell: pwsh
+        env:
+          QRBANK_ENVIRONMENT: production
+          QRBANK_PUBLIC_BASE_URL: https://qrbank.example.test
+          QRBANK_EMAIL_DELIVERY_MODE: smtp
+          QRBANK_SMTP_HOST: smtp.example.test
+          QRBANK_SMTP_USERNAME: not-used
+          QRBANK_SMTP_PASSWORD: not-used
+          QRBANK_SMTP_FROM_ADDRESS: no-reply@example.test
+          QRBANK_REGISTRATION_ENABLED: "false"
+        run: |
+          python -m deploy.start_production --check-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $server = Start-Process -FilePath (Get-Command python).Source -ArgumentList '-m','deploy.start_production' -PassThru -NoNewWindow
+          try {
+            $listening = $false
+            for ($attempt = 0; $attempt -lt 24; $attempt++) {
+              if ($server.HasExited) { throw "QRBank exited before checks." }
+              try {
+                $ready = Invoke-RestMethod -Uri 'http://127.0.0.1:8001/ready' -TimeoutSec 2
+                if ($ready.status -eq 'ready') { $listening = $true; break }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $listening) { throw "QRBank did not become ready." }
+            $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8001/health' -TimeoutSec 3
+            if ($health.status -ne 'ok') { throw "Unexpected /health result." }
+            $registration = Invoke-WebRequest -Uri 'http://127.0.0.1:8001/auth/register' -SkipHttpErrorCheck -TimeoutSec 3
+            if ($registration.StatusCode -ne 403) { throw "Public registration was not closed." }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id }
+          }
+          python -m app.tasks.integrity_audit
+      - name: Test Windows web, roster import, and weekly scheduling
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_production_start.py tests/test_system_routes.py tests/test_roster_imports.py tests/test_weekly_allowances.py tests/test_weekly_wages.py
