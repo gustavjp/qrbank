@@ -38,4 +38,4 @@ include = ["app*"]
 exclude = ["migrations*", "tests*"]
 
 [tool.setuptools.package-data]
-app = ["templates/*.html"]
+app = ["templates/*.html", "assets/*.gz", "assets/*.txt"]
