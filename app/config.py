@@ -24,6 +24,7 @@ class Settings:
     verification_token_ttl_seconds: int
     password_reset_token_ttl_seconds: int
     email_delivery_mode: str
+    registration_enabled: bool
     smtp_host: str
     smtp_port: int
     smtp_security: str
@@ -58,6 +59,9 @@ def load_settings() -> Settings:
             os.getenv("QRBANK_PASSWORD_RESET_TOKEN_TTL_SECONDS", str(60 * 30))
         ),
         email_delivery_mode=os.getenv("QRBANK_EMAIL_DELIVERY_MODE", "console").strip().lower(),
+        registration_enabled=_env_bool(
+            "QRBANK_REGISTRATION_ENABLED", environment == "development"
+        ),
         smtp_host=os.getenv("QRBANK_SMTP_HOST", "").strip(),
         smtp_port=int(os.getenv("QRBANK_SMTP_PORT", "465" if smtp_security == "ssl" else "587")),
         smtp_security=smtp_security,

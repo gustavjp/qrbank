@@ -50,7 +50,11 @@ def _form_response(
     response = templates.TemplateResponse(
         request=request,
         name=template_name,
-        context={"csrf_token": csrf_token, **(context or {})},
+        context={
+            "csrf_token": csrf_token,
+            "registration_enabled": settings.registration_enabled,
+            **(context or {}),
+        },
         status_code=status_code,
     )
     set_csrf_cookie(response, csrf_token)
@@ -72,14 +76,21 @@ def home(request: Request, db: Session = Depends(get_db)):
     return RedirectResponse("/auth/login", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.get("/auth/register")
+def _require_teacher_registration() -> None:
+    if not settings.registration_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Teacher registration is closed."
+        )
+
+
+@router.get("/auth/register", dependencies=[Depends(_require_teacher_registration)])
 def register_page(request: Request, db: Session = Depends(get_db)):
     if current_user_from_request(request, db) is not None:
         return RedirectResponse("/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     return _form_response(request, template_name="register.html")
 
 
-@router.post("/auth/register")
+@router.post("/auth/register", dependencies=[Depends(_require_teacher_registration)])
 def register(
     request: Request,
     email: str = Form(...),

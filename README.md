@@ -61,7 +61,7 @@ The current application includes:
 - health and readiness endpoints
 - PostgreSQL-backed automated tests
 
-Weekly job wages and student allowances have external scheduler commands, but no scheduler is provisioned or enabled automatically. Inventory tracking cannot yet be disabled after activation; refund undo, reward images, and a production email provider are not implemented yet. Scan Mode can post QR Action/Quick Action transactions to the ledger. Physical mobile-camera testing remains required before production use.
+Weekly job wages and student allowances have external scheduler commands, but no scheduler is provisioned or enabled automatically. Inventory tracking cannot yet be disabled after activation; refund undo and reward images are not implemented yet. Authenticated TLS SMTP is implemented; a real provider and verified sender must be configured on the deployment. Scan Mode can post QR Action/Quick Action transactions to the ledger. Physical mobile-camera testing remains required before production use.
 
 ## Local setup
 
@@ -98,8 +98,7 @@ only as SHA-256 hashes, expire after 30 minutes, and can be used once. A new lin
 invalidates older ones after a one-minute per-account request cooldown. Resetting
 the password revokes every existing session and requires a fresh sign-in.
 
-The current development email mode writes the link to the server console; the
-reset flow is **not production-ready** until a real email provider is configured.
+Development console delivery writes the link to server logs. For a deployed instance, configure and test authenticated TLS SMTP.
 Set `QRBANK_PUBLIC_BASE_URL` to the externally accessible HTTPS origin, and
 optionally `QRBANK_PASSWORD_RESET_TOKEN_TTL_SECONDS` to change the TTL. Handle
 reset links as secrets: avoid access logs with query strings and verify that
@@ -396,6 +395,21 @@ CSRF-validated, and backed by PostgreSQL transactions.
 - nonzero enrollment starting balances are posted as immutable opening-balance transactions
 - zero starting balances do not create fake zero-value ledger rows
 - student code/status changes are audited; financial history snapshots are not rewritten
+
+## Release checks
+
+Public teacher self-registration is closed by default in production. Sign-in and
+account recovery still work for existing accounts. Set
+`QRBANK_REGISTRATION_ENABLED=true` only in an approved environment after
+verification and reset mail are tested. This switch does not provision accounts
+or restrict which email addresses can sign up when enabled.
+
+An operator can run `python -m app.tasks.integrity_audit` against QRBank's
+PostgreSQL database. It uses a consistent read-only snapshot, reports counts
+without student details, and never repairs or rewrites data. Use
+`--classroom-id <uuid>` to scope it. Exit codes: 0 clean, 1 findings, 2 could
+not complete the check. See the [Windows pilot checklist](deploy/windows/PILOT_RELEASE.md)
+for staging checks and release gates.
 
 ## Design documents
 

@@ -15,5 +15,5 @@
   </label>
   <button class="primary" type="submit">Sign in</button>
 </form>
-<p class="links"><a href="/auth/forgot-password">Forgot password?</a> · <a href="/auth/register">Create an account</a> · <a href="/auth/check-email">Resend verification email</a></p>
+<p class="links"><a href="/auth/forgot-password">Forgot password?</a>{% if registration_enabled %} · <a href="/auth/register">Create an account</a>{% endif %} · <a href="/auth/check-email">Resend verification email</a></p>
 {% endblock %}

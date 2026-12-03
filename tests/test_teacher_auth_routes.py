@@ -159,3 +159,28 @@ def test_dashboard_redirects_without_valid_session(engine) -> None:
 
     assert response.status_code == 303
     assert response.headers["location"] == "/auth/login"
+
+
+def test_closed_registration_blocks_get_and_post_without_disabling_recovery(monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setattr(
+        "app.routes.auth.settings", replace(settings, registration_enabled=False)
+    )
+    client = TestClient(app, follow_redirects=False)
+    login = client.get("/auth/login")
+    email = f"closed-{uuid.uuid4()}@example.test"
+    assert login.status_code == 200
+    assert 'href="/auth/register"' not in login.text
+    assert 'href="/auth/forgot-password"' in login.text
+    assert client.get("/auth/register").status_code == 403
+    assert client.post(
+        "/auth/register",
+        data={
+            "email": email,
+            "password": "long-enough-password",
+            "password_confirm": "long-enough-password",
+            "csrf_token": _csrf(client),
+        },
+    ).status_code == 403
+    assert client.get("/auth/forgot-password").status_code == 200
