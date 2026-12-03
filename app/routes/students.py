@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from app.database import SessionLocal, get_db
 from app.services.classrooms import (
     ClassroomNotFoundError,
     ClassroomPermissionError,
+    require_classroom_access,
 )
 from app.services.financial import (
     FinancialIdempotencyConflictError,
@@ -30,6 +31,7 @@ from app.services.financial import (
     post_transaction_reversal,
 )
 from app.services.roster_exports import iter_classroom_roster_csv
+from app.services.roster_imports import MAX_CSV_BYTES, MAX_STUDENTS, import_student_roster
 from app.models.reward import Reward
 from app.models.reward_purchase import RewardFulfillmentEvent, RewardPurchase
 from app.services.rewards import reward_availability_status
@@ -84,6 +86,7 @@ def student_list(
     classroom_id: uuid.UUID,
     request: Request,
     show: str = "all",
+    imported: int = 0,
     db: Session = Depends(get_db),
 ):
     user = current_user_from_request(request, db)
@@ -107,6 +110,7 @@ def student_list(
             "classroom": access.classroom,
             "access": access,
             "rows": rows,
+            "imported": imported if 1 <= imported <= MAX_STUDENTS else 0,
             "show": "active" if show == "active" else "all",
             "can_manage": access.membership.role in STUDENT_MANAGER_ROLES,
         },
@@ -158,6 +162,68 @@ def export_student_roster(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def _import_classroom(db: Session, classroom_id: uuid.UUID, user_id: uuid.UUID):
+    try:
+        access = require_classroom_access(db, user_id=user_id, classroom_id=classroom_id)
+    except ClassroomNotFoundError:
+        raise _not_found()
+    if access.membership.role not in STUDENT_MANAGER_ROLES:
+        raise HTTPException(status_code=403, detail="owner or teacher permission is required")
+    return access.classroom
+
+
+@router.get("/import")
+def student_import_page(
+    classroom_id: uuid.UUID, request: Request, db: Session = Depends(get_db),
+):
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    classroom = _import_classroom(db, classroom_id, user.id)
+    return _form_response(
+        request, template_name="student_import.html", context={"classroom": classroom},
+    )
+
+
+@router.post("/import")
+def upload_student_import(
+    classroom_id: uuid.UUID, request: Request, roster: UploadFile = File(...),
+    csrf_token: str = Form(...), db: Session = Depends(get_db),
+):
+    validate_csrf(request, csrf_token)
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    classroom = _import_classroom(db, classroom_id, user.id)
+    # Capture the minimal display values before a rollback expires ORM objects.
+    context = {"classroom": {"id": classroom.id, "name": classroom.name}}
+    try:
+        count = import_student_roster(
+            db, user_id=user.id, classroom_id=classroom_id, content=roster.file.read(MAX_CSV_BYTES + 1),
+        )
+        db.commit()
+    except ClassroomNotFoundError:
+        db.rollback()
+        raise _not_found()
+    except ClassroomPermissionError:
+        db.rollback()
+        raise HTTPException(status_code=403, detail="owner or teacher permission is required")
+    except (StudentValidationError, NegativeBalanceNotAllowedError) as exc:
+        db.rollback()
+        return _form_response(
+            request, template_name="student_import.html", context={**context, "error": str(exc)},
+            status_code=400,
+        )
+    except IntegrityError:
+        db.rollback()
+        return _form_response(
+            request, template_name="student_import.html", context={
+                **context, "error": "The roster could not be imported. Check for codes already in use; no students were added.",
+            }, status_code=409,
+        )
+    return RedirectResponse(f"/classrooms/{classroom_id}/students?imported={count}", status_code=303)
 
 
 @router.get("/new")
