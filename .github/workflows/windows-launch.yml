@@ -20,7 +20,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 12
     env:
-      QRBANK_DATABASE_URL: postgresql+psycopg://postgres:root@127.0.0.1:5432/qrbank_windows_ci
+      QRBANK_DATABASE_URL: postgresql+psycopg://postgres:root@127.0.0.1:5432/qrbank_rehearsal_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,51 +47,37 @@ jobs:
               throw "Could not parse $($script.Name)"
             }
           }
-      - name: Start the runner's PostgreSQL and migrate dummy database
-        shell: pwsh
+      - name: Reject a database outside the rehearsal namespace
+        shell: powershell
         run: |
-          # These are the documented defaults of the disposable GitHub-hosted runner.
+          $oldUrl = $env:QRBANK_DATABASE_URL
+          try {
+            $env:QRBANK_DATABASE_URL = 'postgresql+psycopg://unused:unused@127.0.0.1:5432/qrbank'
+            $rejected = $false
+            try { & .\deploy\windows\rehearse_release.ps1 }
+            catch {
+              if ($_.Exception.Message -notmatch 'No connection was attempted') { throw }
+              $rejected = $true
+            }
+            if (-not $rejected) { throw 'The rehearsal accepted a non-rehearsal database.' }
+          } finally { $env:QRBANK_DATABASE_URL = $oldUrl }
+      - name: Create a disposable database on the hosted Windows runner
+        shell: powershell
+        run: |
           Set-Service postgresql-x64-17 -StartupType Manual
           Start-Service postgresql-x64-17
           $env:PGPASSWORD = 'root'
-          & (Join-Path $env:PGBIN 'createdb.exe') -h 127.0.0.1 -U postgres qrbank_windows_ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m alembic upgrade head
-      - name: Verify guarded startup and loopback web routes
-        shell: pwsh
-        env:
-          QRBANK_ENVIRONMENT: production
-          QRBANK_PUBLIC_BASE_URL: https://qrbank.example.test
-          QRBANK_EMAIL_DELIVERY_MODE: smtp
-          QRBANK_SMTP_HOST: smtp.example.test
-          QRBANK_SMTP_USERNAME: not-used
-          QRBANK_SMTP_PASSWORD: not-used
-          QRBANK_SMTP_FROM_ADDRESS: no-reply@example.test
-          QRBANK_REGISTRATION_ENABLED: "false"
+          & (Join-Path $env:PGBIN 'createdb.exe') -h 127.0.0.1 -U postgres qrbank_rehearsal_ci
+      - name: Run the same localhost rehearsal used on Windows Server
+        shell: powershell
         run: |
-          python -m deploy.start_production --check-only
+          $venv = Join-Path $env:RUNNER_TEMP 'qrbank-rehearsal-venv'
+          python -m venv --system-site-packages $venv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $server = Start-Process -FilePath (Get-Command python).Source -ArgumentList '-m','deploy.start_production' -PassThru -NoNewWindow
-          try {
-            $listening = $false
-            for ($attempt = 0; $attempt -lt 24; $attempt++) {
-              if ($server.HasExited) { throw "QRBank exited before checks." }
-              try {
-                $ready = Invoke-RestMethod -Uri 'http://127.0.0.1:8001/ready' -TimeoutSec 2
-                if ($ready.status -eq 'ready') { $listening = $true; break }
-              } catch {
-                Start-Sleep -Milliseconds 500
-              }
-            }
-            if (-not $listening) { throw "QRBank did not become ready." }
-            $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8001/health' -TimeoutSec 3
-            if ($health.status -ne 'ok') { throw "Unexpected /health result." }
-            $registration = Invoke-WebRequest -Uri 'http://127.0.0.1:8001/auth/register' -SkipHttpErrorCheck -TimeoutSec 3
-            if ($registration.StatusCode -ne 403) { throw "Public registration was not closed." }
-          } finally {
-            if (-not $server.HasExited) { Stop-Process -Id $server.Id }
+          & .\deploy\windows\rehearse_release.ps1 -PythonPath (Join-Path $venv 'Scripts\python.exe') -ApplyMigrations
+          if (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue) {
+            throw 'Rehearsal left a listener on port 8001.'
           }
-          python -m app.tasks.integrity_audit
       - name: Test Windows web, roster import, and weekly scheduling
         shell: pwsh
         run: |
