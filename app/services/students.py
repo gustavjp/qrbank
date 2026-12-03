@@ -85,10 +85,11 @@ def select_classroom_enrollments(
     user_id: uuid.UUID,
     classroom_id: uuid.UUID,
     include_inactive: bool = True,
+    include_archived_classroom: bool = False,
 ) -> EnrollmentSelection:
     """Authorize a classroom-scoped roster query for listing or export."""
     access = require_classroom_access(
-        db, user_id=user_id, classroom_id=classroom_id,
+        db, user_id=user_id, classroom_id=classroom_id, include_archived=include_archived_classroom,
     )
     statement = (
         select(Student, Enrollment)

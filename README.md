@@ -405,6 +405,15 @@ CSRF-validated, and backed by PostgreSQL transactions.
 - zero starting balances do not create fake zero-value ledger rows
 - student code/status changes are audited; financial history snapshots are not rewritten
 
+## Archive a classroom
+
+Only the classroom owner can archive it. Archiving stops edits, QR scans and
+scheduled classroom payments without deleting the roster, ledger, or other
+classroom records. There is no reopen button. Members who still have access
+can find it under **Archived classrooms** on the dashboard and download the
+final roster and full ledger. The database serializes the archive with writes
+already in progress and rejects classroom record changes after the cutoff.
+
 ## Release checks
 
 Production shares authentication request counters in PostgreSQL across web

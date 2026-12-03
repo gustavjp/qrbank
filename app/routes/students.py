@@ -134,6 +134,7 @@ def export_student_roster(
         "user_id": user.id,
         "classroom_id": classroom_id,
         "include_inactive": show == "all",
+        "include_archived_classroom": True,
     }
     try:
         # Reject unauthorized requests before any download bytes are sent.

@@ -439,6 +439,7 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         context={
             "user": user,
             "classroom_access": classroom_access,
+            "archived_classroom_access": list_accessible_classrooms(db, user_id=user.id, archived=True),
             "active_classroom_id": active_classroom_id,
         },
     )

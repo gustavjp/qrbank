@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AdminAuditEvent
+from app.models.behavior import BehaviorEvent
+from app.models.financial import FinancialTransaction
+from app.models.reward_purchase import RewardPurchase
+from app.models.student import Enrollment
 from app.models.classroom import Classroom, ClassroomMembership, ClassroomSettings
 
 
@@ -77,6 +81,7 @@ def list_accessible_classrooms(
     db: Session,
     *,
     user_id: uuid.UUID,
+    archived: bool = False,
 ) -> list[ClassroomAccess]:
     rows = db.execute(
         select(Classroom, ClassroomMembership)
@@ -87,7 +92,7 @@ def list_accessible_classrooms(
         .where(
             ClassroomMembership.user_id == user_id,
             ClassroomMembership.ended_at.is_(None),
-            Classroom.archived_at.is_(None),
+            Classroom.archived_at.is_not(None) if archived else Classroom.archived_at.is_(None),
         )
         .order_by(Classroom.name, Classroom.school_year)
     ).all()
@@ -97,31 +102,84 @@ def list_accessible_classrooms(
     ]
 
 
+def _classroom_membership_query(user_id: uuid.UUID, classroom_id: uuid.UUID):
+    return (
+        select(Classroom, ClassroomMembership)
+        .join(ClassroomMembership, ClassroomMembership.classroom_id == Classroom.id)
+        .where(
+            Classroom.id == classroom_id, ClassroomMembership.user_id == user_id,
+            ClassroomMembership.ended_at.is_(None),
+        )
+    )
+
+
 def require_classroom_access(
     db: Session,
     *,
     user_id: uuid.UUID,
     classroom_id: uuid.UUID,
+    include_archived: bool = False,
 ) -> ClassroomAccess:
-    row = db.execute(
-        select(Classroom, ClassroomMembership)
-        .join(
-            ClassroomMembership,
-            ClassroomMembership.classroom_id == Classroom.id,
-        )
-        .where(
-            Classroom.id == classroom_id,
-            Classroom.archived_at.is_(None),
-            ClassroomMembership.user_id == user_id,
-            ClassroomMembership.ended_at.is_(None),
-        )
-    ).one_or_none()
-
+    query = _classroom_membership_query(user_id, classroom_id)
+    if not include_archived:
+        query = query.where(Classroom.archived_at.is_(None))
+    row = db.execute(query).one_or_none()
     if row is None:
         raise ClassroomNotFoundError("classroom not found")
-
     classroom, membership = row
     return ClassroomAccess(classroom=classroom, membership=membership)
+
+
+def archive_classroom(
+    db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID,
+) -> None:
+    # Check permission before taking a lock; then recheck while locked.
+    require_classroom_owner(db, user_id=user_id, classroom_id=classroom_id)
+    row = db.execute(
+        _classroom_membership_query(user_id, classroom_id)
+        .where(Classroom.archived_at.is_(None))
+        .with_for_update(of=(Classroom, ClassroomMembership))
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if row is None:
+        raise ClassroomNotFoundError("classroom not found")
+    classroom, membership = row
+    if membership.role != "owner":
+        raise ClassroomPermissionError("owner permission is required")
+
+    archived_at = datetime.now(timezone.utc)
+    event = AdminAuditEvent(
+        id=uuid.uuid4(), classroom_id=classroom_id, actor_user_id=user_id,
+        event_type="classroom_archived", target_type="classroom", target_id=classroom_id,
+        before_json={"archived_at": None}, after_json={"archived_at": archived_at.isoformat()},
+    )
+    db.add(event)
+    # Audit and cutoff commit together. The audit row precedes the freeze.
+    db.flush()
+    classroom.archived_at = archived_at
+    db.flush()
+
+
+def archived_classroom_summary(
+    db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID,
+) -> tuple[ClassroomAccess, dict[str, int]]:
+    access = require_classroom_access(
+        db, user_id=user_id, classroom_id=classroom_id, include_archived=True,
+    )
+    if access.classroom.archived_at is None:
+        raise ClassroomNotFoundError("classroom not found")
+    students, balance = db.execute(
+        select(func.count(Enrollment.id), func.coalesce(func.sum(Enrollment.current_balance), 0))
+        .where(Enrollment.classroom_id == classroom_id)
+    ).one()
+    totals = {"students": students, "balance": balance}
+    for name, model in (
+        ("transactions", FinancialTransaction), ("behavior", BehaviorEvent), ("rewards", RewardPurchase),
+    ):
+        totals[name] = db.scalar(select(func.count()).select_from(model).where(
+            model.classroom_id == classroom_id
+        ))
+    return access, totals
 
 
 def require_classroom_owner(

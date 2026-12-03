@@ -34,7 +34,7 @@ data. The existing development preview task is not a production runner.
   disabled. Do not run the scheduler with test settings on live classrooms.
 - Keep optional features out of the pilot claims. Before positioning this
   as the full first release, resolve the remaining SPEC success criteria,
-  including classroom archiving and the intended bulk roster workflow.
+  and confirm the teacher's intended archive and roster workflows in rehearsal.
 
 ## Go/no-go and rollback
 

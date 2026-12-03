@@ -70,10 +70,11 @@ def select_classroom_transactions(
     category: str = "",
     date_from: date | None = None,
     date_to: date | None = None,
+    include_archived_classroom: bool = False,
 ) -> TransactionHistorySelection:
     """Authorize and build the shared, classroom-scoped ledger filter query."""
     access = require_classroom_access(
-        db, user_id=user_id, classroom_id=classroom_id,
+        db, user_id=user_id, classroom_id=classroom_id, include_archived=include_archived_classroom,
     )
     if transaction_type and transaction_type not in TRANSACTION_TYPES:
         raise TransactionHistoryValidationError("invalid transaction type filter")
