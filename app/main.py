@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from functools import lru_cache
+from gzip import decompress
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import Response
 
 from app.database import database_is_ready
 from app.routes.actions import router as action_router
@@ -38,6 +43,39 @@ app.include_router(student_router)
 app.include_router(scanner_router)
 app.include_router(qr_codes_router)
 app.include_router(transaction_router)
+
+
+@lru_cache(maxsize=1)
+def _qr_decoder_bytes() -> bytes:
+    bundle = Path(__file__).resolve().parent / "assets" / "zxing-browser-0.2.1.min.js.gz"
+    return decompress(bundle.read_bytes())
+
+
+@app.get("/assets/zxing-browser-0.2.1.min.js", include_in_schema=False)
+def qr_decoder_asset() -> Response:
+    return Response(
+        _qr_decoder_bytes(),
+        media_type="text/javascript",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Link": '</assets/zxing-browser-0.2.1-notices.txt>; rel="license"',
+        },
+    )
+
+
+@app.get("/assets/zxing-browser-0.2.1-notices.txt", include_in_schema=False)
+def qr_decoder_notices() -> Response:
+    assets = Path(__file__).resolve().parent / "assets"
+    names = ("LICENSE.zxing-browser.txt", "LICENSE.zxing-library.txt", "LICENSE.ts-custom-error.txt")
+    notice_text = "\n\n".join(
+        f"{name}\n\n{(assets / name).read_text(encoding='utf-8')}" for name in names
+    )
+    return Response(
+        notice_text, media_type="text/plain",
+        headers={"Cache-Control": "public, max-age=31536000, immutable",
+                 "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.get("/health", tags=["system"])

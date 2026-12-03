@@ -71,7 +71,8 @@ def test_camera_controls_share_the_secure_scan_form(engine):
     assert "cameraControls.stop()" in html
     assert 'window.addEventListener("pagehide", stopCamera)' in html
     assert "heldCameraPayload" in html
-    assert "@zxing/browser@0.2.1/umd/zxing-browser.min.js" in html
+    assert "/assets/zxing-browser-0.2.1.min.js" in html
+    assert "cdn.jsdelivr.net" not in html
     assert "sha384-HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf" in html
     assert 'script.referrerPolicy = "no-referrer"' in html
 
@@ -133,3 +134,24 @@ def test_camera_browser_controller_handoff():
         capture_output=True, text=True, timeout=20, check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_first_party_decoder_is_available_without_session_and_matches_pinned_bytes():
+    import base64
+    import hashlib
+
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as client:
+        asset = client.get("/assets/zxing-browser-0.2.1.min.js")
+        notices = client.get("/assets/zxing-browser-0.2.1-notices.txt")
+    assert asset.status_code == 200
+    assert asset.headers["Content-Type"].startswith("text/javascript")
+    assert "immutable" in asset.headers["Cache-Control"]
+    assert "Set-Cookie" not in asset.headers
+    assert 'rel="license"' in asset.headers["Link"]
+    assert notices.status_code == 200 and "Apache License" in notices.text
+    assert "LICENSE.ts-custom-error.txt" in notices.text
+    integrity = base64.b64encode(hashlib.sha384(asset.content).digest()).decode()
+    assert integrity == "HRtzk9lZgkbSgvUyQrnfC/GxiXZgwaNyD7hC9wcXlsBpDhkS80ISl73juef2FRuf"

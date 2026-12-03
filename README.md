@@ -49,7 +49,7 @@ The current application includes:
 - classroom QR Code Center with immediate, locally generated PNG/SVG downloads for active students, Quick Actions, and Actions; codes match scanner commands
 - bulk printable vector QR PDFs in US Letter/A4 with student cards, Quick Action cards, mixed QR-only sheets, all-active and individually selected codes, and classroom labels
 - classroom QR PNG/SVG ZIP packs with a CSV manifest for all-active and selected codes
-- optional mobile camera capture in Scan Mode over HTTPS, using the existing secure scan processing flow
+- optional mobile camera capture in Scan Mode over HTTPS, using a decoder served by QRBank and the existing secure scan processing flow
 - classroom-configured positive/negative behavior reasons and audited post-scan reason/detail attachment, without financial ledger mutation
 - classroom-wide read-only ledger browsing with tenant-bound student/type/source/category/local-date filters and stable keyset pagination
 - authorized streaming CSV export of all filtered posted ledger entries, with immutable identifiers, numeric balances, local/UTC timestamps, and spreadsheet formula safeguards
