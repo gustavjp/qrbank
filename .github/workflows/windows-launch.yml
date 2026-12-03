@@ -77,6 +77,7 @@ jobs:
           python -m venv --system-site-packages $venv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\deploy\windows\rehearse_release.ps1 -PythonPath (Join-Path $venv 'Scripts\python.exe') -ApplyMigrations
+          & .\deploy\windows\rehearse_release.ps1 -PythonPath (Join-Path $venv 'Scripts\python.exe')
           if (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue) {
             throw 'Rehearsal left a listener on port 8001.'
           }
