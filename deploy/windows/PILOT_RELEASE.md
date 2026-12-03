@@ -29,7 +29,9 @@ data. The existing development preview task is not a production runner.
   reversal, reward purchase/refund, and exported balance versus ledger history.
   Check Android/iOS camera behavior over HTTPS; USB/manual input is the fallback.
 - If promising automated wages or allowances for the pilot, install and
-  monitor the dedicated scheduler jobs, confirm a due payment, and retry it
+  monitor an external scheduler for `python -m app.tasks.weekly_payments`.
+  Use `--check-only` first to see how many active classrooms have each job enabled,
+  confirm a due payment, and retry it
   against the test database without double-posting. Keep unverified schedules
   disabled. Do not run the scheduler with test settings on live classrooms.
 - Keep optional features out of the pilot claims. Before positioning this
