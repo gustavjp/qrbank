@@ -13,7 +13,7 @@ if config.config_file_name is not None:
 
 url = os.getenv("QRBANK_DATABASE_URL") or os.getenv("DATABASE_URL")
 if url:
-    config.set_main_option("sqlalchemy.url", url)
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
 target_metadata = None
 
