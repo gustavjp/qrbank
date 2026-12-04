@@ -5,14 +5,24 @@ import uuid
 from datetime import date
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth_context import current_user_from_request
+from app.csrf import csrf_token_for_request, set_csrf_cookie, validate_csrf
 from app.database import SessionLocal, get_db
-from app.services.classrooms import ClassroomNotFoundError
+from app.services.classrooms import ClassroomNotFoundError, ClassroomPermissionError
+from app.services.financial import (
+    FinancialCorrectionNotFoundError, FinancialCorrectionValidationError,
+    FinancialIdempotencyConflictError, REVERSAL_REJECTION_MESSAGES, post_transaction_reversal,
+)
+from app.services.transaction_details import (
+    TransactionNotFoundError, TransactionNoteConflictError, TransactionNoteValidationError,
+    append_transaction_note, get_transaction_detail,
+)
 from app.services.transaction_exports import iter_classroom_transaction_csv
 from app.services.transaction_history import (
     MANUAL_CATEGORIES,
@@ -176,3 +186,130 @@ def classroom_transactions_csv(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def _transaction_path(classroom_id: uuid.UUID, transaction_id: uuid.UUID) -> str:
+    return f"/classrooms/{classroom_id}/transactions/{transaction_id}"
+
+
+def _load_detail(db: Session, user_id: uuid.UUID, classroom_id: uuid.UUID, transaction_id: uuid.UUID):
+    try:
+        return get_transaction_detail(
+            db, user_id=user_id, classroom_id=classroom_id, transaction_id=transaction_id,
+        )
+    except (ClassroomNotFoundError, TransactionNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail="transaction not found") from exc
+
+
+def _detail_response(request: Request, detail, *, status_code=200, error=None, result=None):
+    token = csrf_token_for_request(request)
+    response = templates.TemplateResponse(
+        request=request, name="transaction_detail.html", status_code=status_code,
+        context={"detail": detail, "csrf_token": token, "error": error, "result": result,
+                 "note_request_id": uuid.uuid4(), "reversal_request_id": uuid.uuid4()},
+        headers={"Cache-Control": "private, no-store"},
+    )
+    set_csrf_cookie(response, token)
+    return response
+
+
+@router.get("/{transaction_id}")
+def transaction_detail(
+    classroom_id: uuid.UUID, transaction_id: uuid.UUID, request: Request,
+    result: str = "", db: Session = Depends(get_db),
+):
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    return _detail_response(request, _load_detail(db, user.id, classroom_id, transaction_id), result=result)
+
+
+@router.post("/{transaction_id}/notes")
+def add_transaction_note(
+    classroom_id: uuid.UUID, transaction_id: uuid.UUID, request: Request,
+    note: str = Form(...), request_id: uuid.UUID = Form(...),
+    csrf_token: str = Form(...), db: Session = Depends(get_db),
+):
+    validate_csrf(request, csrf_token)
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    try:
+        append_transaction_note(
+            db, user_id=user.id, classroom_id=classroom_id, transaction_id=transaction_id,
+            request_id=request_id, note=note,
+        )
+        db.commit()
+    except (ClassroomNotFoundError, TransactionNotFoundError):
+        db.rollback()
+        raise HTTPException(status_code=404, detail="transaction not found")
+    except ClassroomPermissionError:
+        db.rollback()
+        raise HTTPException(status_code=403, detail="owner or teacher permission is required")
+    except (TransactionNoteValidationError, TransactionNoteConflictError) as exc:
+        db.rollback()
+        return _detail_response(
+            request, _load_detail(db, user.id, classroom_id, transaction_id),
+            status_code=409 if isinstance(exc, TransactionNoteConflictError) else 400, error=str(exc),
+        )
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != "classroom_archived":
+            raise
+        raise HTTPException(status_code=409, detail="Archived classrooms are read-only.") from exc
+    return RedirectResponse(_transaction_path(classroom_id, transaction_id) + "?result=note", status_code=303)
+
+
+@router.post("/{transaction_id}/reverse")
+def reverse_transaction_from_detail(
+    classroom_id: uuid.UUID, transaction_id: uuid.UUID, request: Request,
+    note: str = Form(...), request_id: uuid.UUID = Form(...), confirm: bool = Form(False),
+    csrf_token: str = Form(...), db: Session = Depends(get_db),
+):
+    validate_csrf(request, csrf_token)
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    detail = _load_detail(db, user.id, classroom_id, transaction_id)
+    if not detail.can_manage:
+        raise HTTPException(status_code=403, detail="An owner or teacher of an active classroom is required.")
+    if not confirm:
+        return _detail_response(request, detail, status_code=400, error="Confirm the reversal before posting it.")
+    try:
+        outcome = post_transaction_reversal(
+            db, actor_user_id=user.id, classroom_id=classroom_id,
+            enrollment_id=detail.transaction.enrollment_id, target_transaction_id=transaction_id,
+            note=note, request_id=request_id,
+        )
+        db.commit()
+    except (ClassroomNotFoundError, FinancialCorrectionNotFoundError):
+        db.rollback()
+        raise HTTPException(status_code=404, detail="transaction not found")
+    except ClassroomPermissionError:
+        db.rollback()
+        raise HTTPException(status_code=403, detail="owner or teacher permission is required")
+    except FinancialIdempotencyConflictError:
+        db.rollback()
+        return _detail_response(
+            request, _load_detail(db, user.id, classroom_id, transaction_id),
+            status_code=409, error="This form was already used. Check the transaction before trying again.",
+        )
+    except FinancialCorrectionValidationError as exc:
+        db.rollback()
+        return _detail_response(request, detail, status_code=400, error=str(exc))
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != "classroom_archived":
+            raise
+        raise HTTPException(status_code=409, detail="Archived classrooms are read-only.") from exc
+    except Exception:
+        db.rollback()
+        raise
+    if outcome.rejection_code:
+        message = REVERSAL_REJECTION_MESSAGES.get(outcome.rejection_code,
+                                                  "Reversal rejected; no points were changed.")
+        return _detail_response(
+            request, _load_detail(db, user.id, classroom_id, transaction_id), status_code=422, error=message,
+        )
+    path = _transaction_path(classroom_id, transaction_id)
+    return RedirectResponse(path + ("?result=replayed" if outcome.replayed else "?result=reversed"), status_code=303)

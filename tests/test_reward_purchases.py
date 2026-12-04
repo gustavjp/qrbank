@@ -583,6 +583,10 @@ def test_refund_posts_exact_linked_reversal_cancels_purchase_and_restores_stock(
 
     page = client.get(f"/classrooms/{classroom}/students/{student}")
     assert f"/reward-purchases/{purchase.id}/refund" in page.text
+    purchase_detail = client.get(f"/classrooms/{classroom}/transactions/{purchase.purchase_transaction_id}")
+    assert purchase_detail.status_code == 200
+    assert f"#reward-purchase-{purchase.id}" in purchase_detail.text
+    assert "Post reversal" not in purchase_detail.text
     response = _refund(client, classroom, student, purchase.id, note="Accidental purchase")
     assert response.status_code == 303 and "refunded=1" in response.headers["location"]
 

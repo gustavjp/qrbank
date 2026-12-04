@@ -22,7 +22,7 @@ from app.services.financial import (
     FinancialIdempotencyConflictError,
     FinancialCorrectionNotFoundError,
     FinancialCorrectionValidationError,
-    REVERSIBLE_TRANSACTION_TYPES,
+    REVERSAL_REJECTION_MESSAGES,
     ManualEnrollmentNotFoundError,
     ManualTransactionValidationError,
     NegativeBalanceNotAllowedError,
@@ -424,13 +424,11 @@ def _detail_response(
             "purchase_request_ids": {r.id: uuid.uuid4() for r in available_rewards},
             "manual_request_id": uuid.uuid4(),
             "adjustment_request_id": uuid.uuid4(),
-            "reversal_request_ids": {tx.id: uuid.uuid4() for tx in transactions},
             "reversed_by": {
                 tx.reverses_transaction_id: tx for tx in transactions
                 if tx.reverses_transaction_id is not None
             },
             "transaction_numbers": {tx.id: tx.display_number for tx in transactions},
-            "reversible_types": REVERSIBLE_TRANSACTION_TYPES,
         },
         status_code=status_code,
     )
@@ -733,13 +731,8 @@ def reverse_student_transaction(
         raise
 
     if outcome.rejection_code:
-        message = {
-            "already_reversed": "This transaction has already been directly reversed.",
-            "unsupported_transaction_type": "This transaction needs a domain-specific refund or correction workflow.",
-            "amount_out_of_range": "The reversal amount exceeds the supported integer range.",
-            "insufficient_balance": "Insufficient balance to reverse this transaction.",
-            "balance_out_of_range": "The resulting balance exceeds the supported integer range.",
-        }.get(outcome.rejection_code, "Reversal rejected; no points were changed.")
+        message = REVERSAL_REJECTION_MESSAGES.get(outcome.rejection_code,
+                                                  "Reversal rejected; no points were changed.")
         return _detail_response(
             request, db=db, user_id=user.id, classroom_id=classroom_id,
             enrollment_id=enrollment_id, financial_error=message, status_code=422,

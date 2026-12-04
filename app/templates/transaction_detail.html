@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% set classroom = detail.access.classroom %}
+{% set tx = detail.transaction %}
+{% set root = "/classrooms/" ~ classroom.id ~ "/transactions" %}
+{% set here = root ~ "/" ~ tx.id %}
+{% set student = "/classrooms/" ~ classroom.id ~ "/students/" ~ tx.enrollment_id %}
+{% block title %}TX{{ "%06d"|format(tx.display_number) }} · QRBank{% endblock %}
+{% block content %}
+{% if classroom.archived_at %}
+<p><a href="/classrooms/{{ classroom.id }}/archive">← Archived classroom</a></p>
+{% else %}
+<p><a href="{{ root }}">← Transactions</a> · <a href="{{ student }}">Student page</a></p>
+{% endif %}
+<h1>Transaction TX{{ "%06d"|format(tx.display_number) }}</h1>
+{% if result == "note" %}<p class="success" role="status">Follow-up note saved.</p>{% endif %}
+{% if result == "reversed" %}<p class="success" role="status">Reversal posted. The original transaction remains in the ledger.</p>{% endif %}
+{% if result == "replayed" %}<p class="success" role="status">Already processed. No duplicate reversal was posted.</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<dl>
+  <dt>Student</dt>
+  <dd>{% if detail.student_name %}{{ detail.student_name }} · {% endif %}{{ tx.student_code_snapshot }}</dd>
+  <dt>Type</dt><dd>{{ tx.transaction_type|replace("_", " ")|title }}</dd>
+  <dt>Points</dt><dd>{% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}</dd>
+  <dt>Balance</dt><dd>{{ tx.balance_before }} → {{ tx.balance_after }}</dd>
+  <dt>Posted</dt><dd>{{ tx.occurred_at.strftime("%Y-%m-%d %H:%M UTC") }}</dd>
+  <dt>Source</dt><dd>{{ tx.source|replace("_", " ")|title }}</dd>
+  {% if tx.manual_category or tx.action_kind_snapshot %}
+  <dt>Category</dt><dd>{{ (tx.manual_category or tx.action_kind_snapshot)|action_category_label }}</dd>
+  {% endif %}
+  {% if tx.action_name_snapshot %}<dt>Action</dt><dd>{{ tx.action_name_snapshot }}</dd>{% endif %}
+  {% if tx.reward_name_snapshot %}<dt>Reward</dt><dd>{{ tx.reward_name_snapshot }}</dd>{% endif %}
+  {% if tx.job_name_snapshot %}<dt>Job</dt><dd>{{ tx.job_name_snapshot }}</dd>{% endif %}
+</dl>
+{% if detail.original %}
+<p>Reverses <a href="{{ root }}/{{ detail.original.id }}">TX{{ "%06d"|format(detail.original.display_number) }}</a>.</p>
+{% endif %}
+{% if detail.reversed_by %}
+<p>Reversed by <a href="{{ root }}/{{ detail.reversed_by.id }}">TX{{ "%06d"|format(detail.reversed_by.display_number) }}</a>.</p>
+{% endif %}
+<h2>Original note</h2>
+<p style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ tx.note or "No original note." }}</p>
+<h2>Follow-up notes</h2>
+{% for event, author in detail.notes %}
+<article>
+  <p class="muted">{{ event.occurred_at.strftime("%Y-%m-%d %H:%M UTC") }} · {{ author or "Former user" }}</p>
+  <p style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ event.after_json.note }}</p>
+</article>
+{% else %}
+<p>No follow-up notes.</p>
+{% endfor %}
+{% if detail.can_manage %}
+<form method="post" action="{{ here }}/notes">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="request_id" value="{{ note_request_id }}">
+  <label>New follow-up note
+    <textarea name="note" required maxlength="500" rows="3"></textarea>
+  </label>
+  <button class="secondary" type="submit">Add note</button>
+</form>
+{% endif %}
+{% if detail.can_reverse %}
+<h2>Reverse transaction</h2>
+<p>This posts a new entry of <strong>{% if -tx.amount > 0 %}+{% endif %}{{ -tx.amount }} points</strong>. It does not change or delete the original.</p>
+<form method="post" action="{{ here }}/reverse">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="request_id" value="{{ reversal_request_id }}">
+  <label>Reversal reason
+    <input name="note" required maxlength="500">
+  </label>
+  <label><input style="width:auto;" type="checkbox" name="confirm" value="true" required> Confirm this reversal</label>
+  <button class="primary" type="submit">Post reversal</button>
+</form>
+{% elif detail.can_manage and detail.reward_purchase_id and not detail.reversed_by %}
+<p>Reward refunds update both the ledger and inventory. <a href="{{ student }}#reward-purchase-{{ detail.reward_purchase_id }}">Open the student’s reward history</a> for available refund options.</p>
+{% endif %}
+{% endblock %}

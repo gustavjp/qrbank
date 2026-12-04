@@ -72,7 +72,7 @@ def _manual(db, owner, classroom_id, student_id, *, points=1, category="general"
 
 
 def _tx_numbers(html_text):
-    return [int(value) for value in re.findall(r"<strong>TX([0-9]{6,})</strong>", html_text)]
+    return [int(value) for value in re.findall(r'<strong><a href="/classrooms/[0-9a-f-]+/transactions/[0-9a-f-]+">TX([0-9]{6,})</a></strong>', html_text)]
 
 
 def _result_section(html_text):
@@ -254,12 +254,12 @@ def test_reversal_links_resolve_even_when_target_on_another_page(engine):
     assert first.status_code == 200
     assert f"TX{reversal_number:06d}" in first.text
     assert f"Reverses TX{original_number:06d}" in first.text
-    assert f'<strong>TX{original_number:06d}</strong>' not in first.text
+    assert original_number not in _tx_numbers(first.text)
 
     match = re.search(r'href="([^"]*before=[0-9]+)"', first.text)
     older = client.get(html.unescape(match.group(1)))
     assert older.status_code == 200
-    assert f'<strong>TX{original_number:06d}</strong>' in older.text
+    assert original_number in _tx_numbers(older.text)
     assert f"Reversed by TX{reversal_number:06d}" in older.text
 
 
