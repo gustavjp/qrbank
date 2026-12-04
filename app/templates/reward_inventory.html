@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Inventory · {{ reward.reward_code }} · QRBank{% endblock %}
+{% block title %}Inventory · {{ reward.name }} · QRBank{% endblock %}
 {% block content %}
 <p><a href="/classrooms/{{ classroom.id }}/rewards">← Classroom Rewards</a></p>
-<h1>Inventory: {{ reward.reward_code }} — {{ reward.name }}</h1>
+<h1>Inventory: {{ reward.name }}</h1>
 <p class="muted">Inventory changes do not modify student points or financial transactions. Purchases and refunds automatically change stock when tracking is enabled.</p>
 {% if changed %}<p class="success">Inventory saved with an audit record.</p>{% endif %}
 

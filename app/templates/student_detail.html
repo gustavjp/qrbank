@@ -32,7 +32,7 @@
   <p class="muted">Review the price before purchasing. The server checks the current price, balance, and stock before deducting points.</p>
   {% for reward in available_rewards %}
     <div style="border-bottom:1px solid #dfe5ec; padding:.6rem 0;">
-      <strong>{{ reward.reward_code }} — {{ reward.name }}</strong>
+      <strong>{{ reward.name }}</strong>
       <div>{{ reward.price_points }} points · {{ reward.reward_type|title }}</div>
       {% if availability[reward.id] == "not_yet_available" %}
         <p class="muted">Scheduled — not yet available for purchase.</p>
@@ -62,7 +62,7 @@
   <ul>
     {% for purchase in reward_purchases %}
       <li id="reward-purchase-{{ purchase.id }}">
-        {{ purchase.reward_code_snapshot }} — {{ purchase.reward_name_snapshot }} · {{ purchase.price_snapshot }} points · {{ purchase.fulfillment_status|title }}
+        {{ purchase.reward_name_snapshot }} · {{ purchase.price_snapshot }} points · {{ purchase.fulfillment_status|title }}
         {% if can_manage and purchase.fulfillment_status in ("unused", "redeemed") %}
           <form method="post" action="/classrooms/{{ classroom.id }}/students/{{ enrollment.id }}/reward-purchases/{{ purchase.id }}/fulfill">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -177,7 +177,7 @@
         · {% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}
         <div class="muted">Balance {{ tx.balance_before }} → {{ tx.balance_after }}</div>
         {% if tx.manual_category %}<div>Category: {{ tx.manual_category | replace("_", " ") | title }}</div>{% endif %}
-        {% if tx.reward_code_snapshot %}<div>Reward: {{ tx.reward_code_snapshot }} — {{ tx.reward_name_snapshot }} ({{ tx.reward_price_snapshot }} points)</div>{% endif %}
+        {% if tx.reward_name_snapshot %}<div>Reward: {{ tx.reward_name_snapshot }} ({{ tx.reward_price_snapshot }} points)</div>{% endif %}
         {% if tx.note %}<div>Note: {{ tx.note }}</div>{% endif %}
         {% if tx.adjustment_target_balance is not none %}<div>Set to: {{ tx.adjustment_target_balance }}</div>{% endif %}
         {% if tx.reverses_transaction_id %}

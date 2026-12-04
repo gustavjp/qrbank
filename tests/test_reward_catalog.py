@@ -4,6 +4,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+from threading import Barrier
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -17,6 +19,7 @@ from app.models.financial import FinancialRequest, FinancialTransaction
 from app.models.reward import Reward
 from app.models.reward_purchase import RewardInventoryEvent, RewardPurchase
 from app.models.student import Enrollment, Student
+from app.services.rewards import create_reward
 from app.services.auth import (
     create_email_verification_token, create_user_session,
     register_user, verify_email_token,
@@ -71,13 +74,13 @@ def _csrf(client: TestClient) -> str:
 
 def _create(
     client: TestClient, classroom_id: uuid.UUID, *,
-    code: str = "R01", name: str = "Choose Your Seat",
+    name: str = "Choose Your Seat",
     category: str = "privilege", price: int = 25,
-    description: str = "Pick your seat for the day",
+    description: str = "Pick your seat for the day", **extra: str,
 ):
     client.get(f"/classrooms/{classroom_id}/rewards")
     return client.post(f"/classrooms/{classroom_id}/rewards/new", data={
-        "code": code, "name": name, "reward_type": category,
+        **extra, "name": name, "reward_type": category,
         "price_points": str(price), "description": description,
         "csrf_token": _csrf(client),
     })
@@ -160,8 +163,8 @@ def test_create_catalog_in_two_classes_and_audit_without_financial_entries(engin
     client, owner = _client(engine)
     a = _classroom(engine, owner)
     b = _classroom(engine, owner)
-    assert _create(client, a, code=" r01 ", price=25).status_code == 303
-    assert _create(client, b, code="r01", price=75).status_code == 303
+    assert _create(client, a, price=25).status_code == 303
+    assert _create(client, b, price=75, code="LEGACY").status_code == 303
 
     reward_a, reward_b = _reward(engine, a), _reward(engine, b)
     assert reward_a.id != reward_b.id
@@ -172,7 +175,8 @@ def test_create_catalog_in_two_classes_and_audit_without_financial_entries(engin
     assert reward_a.quantity_available is None
     page = client.get(f"/classrooms/{a}/rewards")
     assert page.status_code == 200
-    assert "R01" in page.text and "Choose Your Seat" in page.text
+    assert "R01" not in page.text and 'name="code"' not in page.text
+    assert "Choose Your Seat" in page.text
     assert "Create Reward" in page.text
     assert f"/classrooms/{a}/rewards" in client.get(f"/classrooms/{a}").text
 
@@ -197,7 +201,9 @@ def test_edit_toggle_and_noop_are_audited_without_balance_mutations(engine):
     assert _create(client, classroom).status_code == 303
     reward_id = _reward(engine, classroom).id
     edit_url = f"/classrooms/{classroom}/rewards/{reward_id}/edit"
-    assert client.get(edit_url).status_code == 200
+    edit_page = client.get(edit_url)
+    assert edit_page.status_code == 200
+    assert "Choose Your Seat" in edit_page.text and 'name="code"' not in edit_page.text
 
     updated = {
         "code": "r15", "name": "Book Time", "reward_type": "other",
@@ -213,7 +219,7 @@ def test_edit_toggle_and_noop_are_audited_without_balance_mutations(engine):
         "active": "true", "csrf_token": _csrf(client),
     }).status_code == 303
 
-    reward = _reward(engine, classroom, "R15")
+    reward = _reward(engine, classroom)
     assert reward.price_points == 40 and reward.reward_type == "other"
     assert reward.name == "Book Time" and reward.active is True
     events = _audit_events(engine, reward_id)
@@ -223,8 +229,14 @@ def test_edit_toggle_and_noop_are_audited_without_balance_mutations(engine):
         "reward_deactivated", "reward_reactivated",
     }
     update = next(e for e in events if e.event_type == "reward_updated")
+    assert update.before_json["code"] == update.after_json["code"] == "R01"
     assert update.before_json["price_points"] == 25
     assert update.after_json["price_points"] == 40
+
+    assert client.post(edit_url, data={
+        **updated, "name": "Bad edit", "price_points": "-3",
+    }).status_code == 400
+    assert _reward(engine, classroom).name == "Book Time"
 
     assert client.post(edit_url, data=updated).status_code == 303
     assert client.post(active_url, data={
@@ -237,19 +249,17 @@ def test_edit_toggle_and_noop_are_audited_without_balance_mutations(engine):
         )) == 0
 
 
-def test_duplicate_codes_price_type_description_and_csrf_are_validated(engine):
+def test_price_type_description_and_csrf_are_validated(engine):
     client, owner = _client(engine)
     classroom = _classroom(engine, owner)
     assert _create(client, classroom).status_code == 303
-    assert _create(client, classroom, code="r01").status_code == 409
-    assert _create(client, classroom, code="invalid code").status_code == 400
-    assert _create(client, classroom, code="R02", name="  ").status_code == 400
-    assert _create(client, classroom, code="R02", price=0).status_code == 400
-    assert _create(client, classroom, code="R02", price=-1).status_code == 400
-    assert _create(client, classroom, code="R02", price=2**31).status_code == 400
-    assert _create(client, classroom, code="R02", category="money").status_code == 400
-    assert _create(client, classroom, code="R02", description="x" * 2001).status_code == 400
-    assert _create(client, classroom, code="R02", name="x" * 121).status_code == 400
+    assert _create(client, classroom, name="  ").status_code == 400
+    assert _create(client, classroom, price=0).status_code == 400
+    assert _create(client, classroom, price=-1).status_code == 400
+    assert _create(client, classroom, price=2**31).status_code == 400
+    assert _create(client, classroom, category="money").status_code == 400
+    assert _create(client, classroom, description="x" * 2001).status_code == 400
+    assert _create(client, classroom, name="x" * 121).status_code == 400
     assert client.post(f"/classrooms/{classroom}/rewards/new", data={
         "code": "R02", "name": "Bad CSRF", "reward_type": "physical",
         "price_points": "5", "csrf_token": "invalid",
@@ -268,39 +278,19 @@ def test_duplicate_codes_price_type_description_and_csrf_are_validated(engine):
         )) == 1
 
 
-def test_edit_validation_and_code_collision_preserve_existing_reward(engine):
-    client, owner = _client(engine)
-    classroom = _classroom(engine, owner)
-    assert _create(client, classroom).status_code == 303
-    assert _create(client, classroom, code="R02").status_code == 303
-    reward_id = _reward(engine, classroom).id
-    url = f"/classrooms/{classroom}/rewards/{reward_id}/edit"
-    assert client.post(url, data={
-        "code": "R02", "name": "Collision", "reward_type": "physical",
-        "price_points": "100", "csrf_token": _csrf(client),
-    }).status_code == 409
-    assert client.post(url, data={
-        "code": "R03", "name": "Bad Price", "reward_type": "privilege",
-        "price_points": "-3", "csrf_token": _csrf(client),
-    }).status_code == 400
-    reward = _reward(engine, classroom)
-    assert reward.name == "Choose Your Seat" and reward.price_points == 25
-    assert len(_audit_events(engine, reward_id)) == 1
-
-
 def test_unrelated_teacher_and_foreign_reward_ids_are_isolated(engine):
     first_client, first_owner = _client(engine)
     second_client, second_owner = _client(engine)
     a = _classroom(engine, first_owner)
     b = _classroom(engine, second_owner)
     assert _create(first_client, a).status_code == 303
-    assert _create(second_client, b, code="R02").status_code == 303
+    assert _create(second_client, b).status_code == 303
     a_reward = _reward(engine, a).id
-    b_reward = _reward(engine, b, "R02").id
+    b_reward = _reward(engine, b).id
 
     assert second_client.get(f"/classrooms/{a}/rewards").status_code == 404
     assert second_client.get(f"/classrooms/{a}/rewards/{a_reward}/edit").status_code == 404
-    assert _create(second_client, a, code="R03").status_code == 404
+    assert _create(second_client, a).status_code == 404
     assert first_client.get(f"/classrooms/{a}/rewards/{b_reward}/edit").status_code == 404
     assert first_client.post(f"/classrooms/{a}/rewards/{b_reward}/edit", data={
         "code": "R99", "name": "Foreign", "reward_type": "other",
@@ -309,7 +299,7 @@ def test_unrelated_teacher_and_foreign_reward_ids_are_isolated(engine):
     assert first_client.post(f"/classrooms/{a}/rewards/{b_reward}/active", data={
         "active": "false", "csrf_token": _csrf(first_client),
     }).status_code == 404
-    assert _reward(engine, b, "R02").price_points == 25
+    assert _reward(engine, b).price_points == 25
 
 
 def test_teacher_can_manage_assistant_read_only_revoked_member_denied(engine):
@@ -329,8 +319,8 @@ def test_teacher_can_manage_assistant_read_only_revoked_member_denied(engine):
             ),
         ])
 
-    assert _create(teacher_client, classroom, code="R10").status_code == 303
-    reward_id = _reward(engine, classroom, "R10").id
+    assert _create(teacher_client, classroom).status_code == 303
+    reward_id = _reward(engine, classroom).id
     assert assistant_client.get(f"/classrooms/{classroom}/rewards").status_code == 200
     assert "Create Reward" not in assistant_client.get(
         f"/classrooms/{classroom}/rewards"
@@ -338,7 +328,7 @@ def test_teacher_can_manage_assistant_read_only_revoked_member_denied(engine):
     assert assistant_client.get(
         f"/classrooms/{classroom}/rewards/{reward_id}/edit"
     ).status_code == 403
-    assert _create(assistant_client, classroom, code="R11").status_code == 403
+    assert _create(assistant_client, classroom).status_code == 403
     assert assistant_client.post(f"/classrooms/{classroom}/rewards/{reward_id}/active", data={
         "active": "false", "csrf_token": _csrf(assistant_client),
     }).status_code == 403
@@ -356,7 +346,7 @@ def test_teacher_can_manage_assistant_read_only_revoked_member_denied(engine):
     assert teacher_client.post(f"/classrooms/{classroom}/rewards/{reward_id}/active", data={
         "active": "false", "csrf_token": _csrf(teacher_client),
     }).status_code == 404
-    assert _reward(engine, classroom, "R10").active is True
+    assert _reward(engine, classroom).active is True
 
 
 def test_anonymous_reward_routes_require_login(engine):
@@ -471,9 +461,9 @@ def test_reward_inventory_permissions_and_tenant_isolation(engine):
     classroom = _classroom(engine, owner)
     foreign_classroom = _classroom(engine, other_owner)
     assert _create(owner_client, classroom).status_code == 303
-    assert _create(other_client, foreign_classroom, code="R02").status_code == 303
+    assert _create(other_client, foreign_classroom).status_code == 303
     reward_id = _reward(engine, classroom).id
-    foreign_reward = _reward(engine, foreign_classroom, "R02").id
+    foreign_reward = _reward(engine, foreign_classroom).id
     with Session(engine) as db, db.begin():
         db.add_all([
             ClassroomMembership(
@@ -716,9 +706,9 @@ def test_reward_window_permissions_tenant_isolation_and_csrf(engine):
     classroom = _classroom(engine, owner)
     outside_classroom = _classroom(engine, outsider)
     assert _create(owner_client, classroom).status_code == 303
-    assert _create(outside_client, outside_classroom, code="R02").status_code == 303
+    assert _create(outside_client, outside_classroom).status_code == 303
     reward_id = _reward(engine, classroom).id
-    foreign_reward = _reward(engine, outside_classroom, "R02").id
+    foreign_reward = _reward(engine, outside_classroom).id
     with Session(engine) as db, db.begin():
         db.add_all([
             ClassroomMembership(
@@ -757,3 +747,51 @@ def test_reward_window_permissions_tenant_isolation_and_csrf(engine):
     }).status_code == 401
     assert len(_audit_events(engine, reward_id)) == 2
 
+
+
+def test_reward_codes_include_disabled_rows_and_history_under_concurrent_creates(engine):
+    client, owner = _client(engine)
+    classroom = _classroom(engine, owner)
+    foreign = _classroom(engine, owner)
+    retired_id = uuid.uuid4()
+    with Session(engine) as db, db.begin():
+        db.add_all([
+            Reward(
+                id=retired_id, classroom_id=classroom, reward_code="R09",
+                name="Inactive definition", active=False, reward_type="other", price_points=5,
+            ),
+            Reward(
+                id=uuid.uuid4(), classroom_id=classroom, reward_code="LEGACY",
+                name="Legacy definition", active=True, reward_type="other", price_points=5,
+            ),
+            Reward(
+                id=uuid.uuid4(), classroom_id=foreign, reward_code="R50",
+                name="Foreign definition", active=True, reward_type="other", price_points=5,
+            ),
+        ])
+    assert _create(client, classroom).status_code == 303
+    assert _reward(engine, classroom, "R10").active
+    with Session(engine) as db, db.begin():
+        db.add(AdminAuditEvent(
+            id=uuid.uuid4(), classroom_id=classroom, actor_user_id=owner,
+            event_type="reward_updated", target_type="reward", target_id=retired_id,
+            before_json={"code": "R019"}, after_json={"code": "R09"},
+        ))
+
+    start = Barrier(4)
+
+    def create(index):
+        with Session(engine) as db, db.begin():
+            start.wait(timeout=10)
+            row = create_reward(
+                db, user_id=owner, classroom_id=classroom, name=f"New {index}", reward_type="other", price_points=5, description=None,
+            )
+            return row.reward_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sorted(pool.map(create, range(4))) == ["R20", "R21", "R22", "R23"]
+
+    assert _reward(engine, classroom, "R09").id == retired_id
+    assert not _reward(engine, classroom, "R09").active
+    assert _reward(engine, classroom, "LEGACY").name == "Legacy definition"
+    assert _reward(engine, foreign, "R50").name == "Foreign definition"

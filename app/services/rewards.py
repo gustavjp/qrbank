@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.audit import AdminAuditEvent
 from app.models.reward import Reward
 from app.models.classroom import ClassroomSettings
+from app.services.catalog_codes import next_catalog_code
 from app.services.classrooms import (
     ClassroomAccess, ClassroomPermissionError, require_classroom_access,
 )
@@ -19,7 +19,6 @@ from app.services.classrooms import (
 
 MANAGER_ROLES = frozenset({"owner", "teacher"})
 REWARD_TYPES = frozenset({"physical", "privilege", "other"})
-REWARD_CODE_PATTERN = re.compile(r"^[A-Z0-9_-]{1,32}$")
 MAX_PRICE = 2**31 - 1
 
 
@@ -39,15 +38,6 @@ class RewardAvailabilityConflictError(ValueError):
 class RewardCatalog:
     access: ClassroomAccess
     rewards: list[Reward]
-
-
-def _code(value: str) -> str:
-    code = value.strip().upper()
-    if not REWARD_CODE_PATTERN.fullmatch(code):
-        raise RewardValidationError(
-            "reward code must contain 1-32 letters, numbers, underscores, or hyphens"
-        )
-    return code
 
 
 def _name(value: str) -> str:
@@ -117,7 +107,7 @@ def list_rewards(
     rewards = list(db.scalars(
         select(Reward).where(
             Reward.classroom_id == classroom_id,
-        ).order_by(Reward.reward_code)
+        ).order_by(Reward.name, Reward.id)
     ))
     return RewardCatalog(access=access, rewards=rewards)
 
@@ -136,15 +126,20 @@ def get_reward(
 
 def create_reward(
     db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID,
-    code: str, name: str, description: str | None,
+    name: str, description: str | None,
     reward_type: str, price_points: int,
 ) -> Reward:
     _manager(db, user_id=user_id, classroom_id=classroom_id)
+    name, description = _name(name), _description(description)
+    reward_type, price_points = _type(reward_type), _price(price_points)
+    code = next_catalog_code(db, classroom_id=classroom_id, kind="reward")
+    if code is None:
+        raise RewardValidationError("no more reward codes are available for this classroom")
     reward = Reward(
         id=uuid.uuid4(), classroom_id=classroom_id,
-        reward_code=_code(code), name=_name(name),
-        description=_description(description), reward_type=_type(reward_type),
-        price_points=_price(price_points), active=True,
+        reward_code=code, name=name,
+        description=description, reward_type=reward_type,
+        price_points=price_points, active=True,
         inventory_tracking=False, quantity_available=None,
     )
     db.add(reward)
@@ -157,7 +152,7 @@ def create_reward(
 
 def update_reward(
     db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID, reward_id: uuid.UUID,
-    code: str, name: str, description: str | None,
+    name: str, description: str | None,
     reward_type: str, price_points: int,
 ) -> Reward:
     _manager(db, user_id=user_id, classroom_id=classroom_id)
@@ -168,11 +163,10 @@ def update_reward(
     if reward is None:
         raise RewardNotFoundError("reward not found")
     # Validate all values before touching the tracked reward row.
-    new_code, new_name = _code(code), _name(name)
+    new_name = _name(name)
     new_description, new_type = _description(description), _type(reward_type)
     new_price = _price(price_points)
     before = _snapshot(reward)
-    reward.reward_code = new_code
     reward.name = new_name
     reward.description = new_description
     reward.reward_type = new_type

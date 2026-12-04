@@ -235,10 +235,10 @@ def test_both_entrypoints_share_service_and_keep_immutable_snapshots(engine):
         assert all(tx.transaction_type == "reward_purchase" and tx.source == "reward_store"
                    and tx.actor_user_id == owner for tx in txs)
     history = client.get(f"/classrooms/{classroom}/students/{student}")
-    assert "Reward: R01 — Choose Your Seat (30 points)" in history.text
-    assert "Reward: R99 — Renamed Seat (40 points)" in history.text
+    assert "Reward: Choose Your Seat (30 points)" in history.text
+    assert "Reward: Renamed Seat (40 points)" in history.text
     assert "Reward purchase history" in history.text
-    assert "R01 — Choose Your Seat · 30 points · Unused" in history.text
+    assert "Choose Your Seat · 30 points · Unused" in history.text
 
 
 def test_retries_do_not_double_charge_and_request_ids_are_input_bound(engine):

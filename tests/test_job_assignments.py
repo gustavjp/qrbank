@@ -82,16 +82,16 @@ def _csrf(client: TestClient) -> str:
     return token
 
 
-def _job(engine, client: TestClient, classroom_id: uuid.UUID, *, code: str = "J01") -> uuid.UUID:
+def _job(engine, client: TestClient, classroom_id: uuid.UUID, *, name: str = "Class Librarian") -> uuid.UUID:
     client.get(f"/classrooms/{classroom_id}/jobs")
     response = client.post(f"/classrooms/{classroom_id}/jobs/new", data={
-        "code": code, "name": f"Job {code}",
+        "name": name,
         "weekly_wage": "20", "csrf_token": _csrf(client),
     })
     assert response.status_code == 303
     with Session(engine) as db:
         job_id = db.scalar(select(Job.id).where(
-            Job.classroom_id == classroom_id, Job.job_code == code,
+            Job.classroom_id == classroom_id, Job.name == name,
         ))
         assert job_id is not None
         return job_id
@@ -128,7 +128,7 @@ def test_students_can_hold_multiple_jobs_with_classroom_scoped_history_and_no_mo
     student_a = _student(engine, classroom_id, code="01")
     student_b = _student(engine, classroom_id, code="02")
     job_a = _job(engine, client, classroom_id)
-    job_b = _job(engine, client, classroom_id, code="J02")
+    job_b = _job(engine, client, classroom_id, name="Tech Support")
 
     assert _assign(client, classroom_id, student_a, job_a).status_code == 303
     assert _assign(client, classroom_id, student_a, job_b).status_code == 303
@@ -136,7 +136,8 @@ def test_students_can_hold_multiple_jobs_with_classroom_scoped_history_and_no_mo
 
     page = client.get(f"/classrooms/{classroom_id}/job-assignments")
     assert page.status_code == 200
-    assert "J01" in page.text and "J02" in page.text
+    assert "Class Librarian" in page.text and "Tech Support" in page.text
+    assert "J01" not in page.text and "J02" not in page.text
     assert "01" in page.text and "02" in page.text
     filtered = client.get(f"/classrooms/{classroom_id}/job-assignments?enrollment_id={student_a}")
     assert filtered.status_code == 200
@@ -222,7 +223,7 @@ def test_inactive_jobs_and_students_block_new_assignments_but_can_be_ended(engin
     student_id = _student(engine, classroom_id, code="01")
     inactive_student_id = _student(engine, classroom_id, code="02", active=False)
     job_id = _job(engine, client, classroom_id)
-    inactive_job_id = _job(engine, client, classroom_id, code="J02")
+    inactive_job_id = _job(engine, client, classroom_id, name="Tech Support")
 
     assert _assign(client, classroom_id, student_id, job_id).status_code == 303
     assigned = _assignment(engine, classroom_id, student_id, job_id)

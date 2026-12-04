@@ -134,7 +134,7 @@ def list_job_assignments(
     ))
     active_jobs = list(db.scalars(
         select(Job).where(Job.classroom_id == classroom_id, Job.active.is_(True))
-        .order_by(Job.job_code)
+        .order_by(Job.name, Job.id)
     ))
     return AssignmentCatalog(
         access=access, assignments=assignments,

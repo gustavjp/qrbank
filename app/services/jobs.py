@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -10,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.audit import AdminAuditEvent
 from app.models.job import Job
+from app.services.catalog_codes import next_catalog_code
 from app.services.classrooms import (
     ClassroomAccess,
     ClassroomPermissionError,
@@ -18,7 +18,6 @@ from app.services.classrooms import (
 
 
 MANAGER_ROLES = {"owner", "teacher"}
-JOB_CODE_PATTERN = re.compile(r"^[A-Z0-9_-]{1,32}$")
 MAX_WAGE = 2**31 - 1
 
 
@@ -34,15 +33,6 @@ class JobNotFoundError(LookupError):
 class JobCatalog:
     access: ClassroomAccess
     jobs: list[Job]
-
-
-def _code(value: str) -> str:
-    code = value.strip().upper()
-    if not JOB_CODE_PATTERN.fullmatch(code):
-        raise JobValidationError(
-            "job code must contain 1-32 letters, numbers, underscores, or hyphens"
-        )
-    return code
 
 
 def _name(value: str) -> str:
@@ -96,7 +86,7 @@ def _audit(
 def list_jobs(db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID) -> JobCatalog:
     access = require_classroom_access(db, user_id=user_id, classroom_id=classroom_id)
     jobs = list(db.scalars(
-        select(Job).where(Job.classroom_id == classroom_id).order_by(Job.job_code)
+        select(Job).where(Job.classroom_id == classroom_id).order_by(Job.name, Job.id)
     ))
     return JobCatalog(access=access, jobs=jobs)
 
@@ -113,13 +103,17 @@ def get_job(
 
 def create_job(
     db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID,
-    code: str, name: str, weekly_wage: int, notes: str | None,
+    name: str, weekly_wage: int, notes: str | None,
 ) -> Job:
     _manager(db, user_id=user_id, classroom_id=classroom_id)
+    name, weekly_wage, notes = _name(name), _wage(weekly_wage), _notes(notes)
+    code = next_catalog_code(db, classroom_id=classroom_id, kind="job")
+    if code is None:
+        raise JobValidationError("no more job codes are available for this classroom")
     job = Job(
         id=uuid.uuid4(), classroom_id=classroom_id,
-        job_code=_code(code), name=_name(name),
-        weekly_wage=_wage(weekly_wage), notes=_notes(notes), active=True,
+        job_code=code, name=name,
+        weekly_wage=weekly_wage, notes=notes, active=True,
     )
     db.add(job)
     db.flush()
@@ -131,7 +125,7 @@ def create_job(
 
 def update_job(
     db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID, job_id: uuid.UUID,
-    code: str, name: str, weekly_wage: int, notes: str | None,
+    name: str, weekly_wage: int, notes: str | None,
 ) -> Job:
     _manager(db, user_id=user_id, classroom_id=classroom_id)
     job = db.scalar(select(Job).where(
@@ -141,12 +135,10 @@ def update_job(
         raise JobNotFoundError("job not found")
 
     # Validate all user-controlled values before mutating a tracked ORM object.
-    new_code = _code(code)
     new_name = _name(name)
     new_wage = _wage(weekly_wage)
     new_notes = _notes(notes)
     before = _snapshot(job)
-    job.job_code = new_code
     job.name = new_name
     job.weekly_wage = new_wage
     job.notes = new_notes
