@@ -10,6 +10,7 @@ on:
       - "pyproject.toml"
       - "tests/test_production_start.py"
       - "tests/test_auth_rate_limit.py"
+      - "tests/test_release_email_rehearsal.py"
       - "tests/test_classroom_archive.py"
       - "tests/test_weekly_payments_entrypoint.py"
       - ".github/workflows/windows-launch.yml"
@@ -82,7 +83,7 @@ jobs:
           if (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue) {
             throw 'Rehearsal left a listener on port 8001.'
           }
-      - name: Test Windows web, scanner, roster import, and weekly scheduling
+      - name: Test Windows web, email, scanner, roster, and weekly scheduling
         shell: pwsh
         run: |
-          python -m pytest tests/test_production_start.py tests/test_auth_rate_limit.py tests/test_system_routes.py tests/test_roster_imports.py tests/test_classroom_archive.py tests/test_weekly_payments_entrypoint.py tests/test_weekly_allowances.py tests/test_weekly_wages.py tests/test_scan_financial_posting.py tests/test_scanner_sound_bytes.py
+          python -m pytest tests/test_production_start.py tests/test_auth_rate_limit.py tests/test_system_routes.py tests/test_roster_imports.py tests/test_classroom_archive.py tests/test_weekly_payments_entrypoint.py tests/test_weekly_allowances.py tests/test_weekly_wages.py tests/test_scan_financial_posting.py tests/test_scanner_sound_bytes.py tests/test_release_email_rehearsal.py
