@@ -396,7 +396,7 @@ def _detail_response(
     can_manage = record.access.membership.role in STUDENT_MANAGER_ROLES
     available_rewards = list(db.scalars(select(Reward).where(
         Reward.classroom_id == classroom_id, Reward.active.is_(True),
-    ).order_by(Reward.reward_code))) if can_manage and record.enrollment.active else []
+    ).order_by(Reward.name, Reward.id))) if can_manage and record.enrollment.active else []
     availability = {
         reward.id: reward_availability_status(reward, datetime.now(timezone.utc))
         for reward in available_rewards

@@ -82,7 +82,7 @@ def _submit(
         raise HTTPException(status_code=409, detail=str(exc))
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="reward code is already in use")
+        raise HTTPException(status_code=409, detail="This reward could not be saved. Refresh the page and try again.")
     return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -141,7 +141,7 @@ def catalog_response(
 @router.post("/new")
 def new_reward(
     classroom_id: uuid.UUID, request: Request,
-    code: str = Form(...), name: str = Form(...),
+    name: str = Form(...),
     description: str | None = Form(None), reward_type: str = Form(...),
     price_points: int = Form(...), csrf_token: str = Form(...),
     db: Session = Depends(get_db),
@@ -151,7 +151,7 @@ def new_reward(
         request, db, csrf_token,
         lambda: create_reward(
             db, user_id=user.id, classroom_id=classroom_id,
-            code=code, name=name, description=description,
+            name=name, description=description,
             reward_type=reward_type, price_points=price_points,
         ),
         f"/classrooms/{classroom_id}/rewards",
@@ -188,7 +188,7 @@ def edit_reward_page(
 @router.post("/{reward_id}/edit")
 def edit_reward(
     classroom_id: uuid.UUID, reward_id: uuid.UUID, request: Request,
-    code: str = Form(...), name: str = Form(...),
+    name: str = Form(...),
     description: str | None = Form(None), reward_type: str = Form(...),
     price_points: int = Form(...), csrf_token: str = Form(...),
     db: Session = Depends(get_db),
@@ -198,7 +198,7 @@ def edit_reward(
         request, db, csrf_token,
         lambda: update_reward(
             db, user_id=user.id, classroom_id=classroom_id, reward_id=reward_id,
-            code=code, name=name, description=description,
+            name=name, description=description,
             reward_type=reward_type, price_points=price_points,
         ),
         f"/classrooms/{classroom_id}/rewards",

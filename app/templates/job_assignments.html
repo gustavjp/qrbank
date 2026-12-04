@@ -25,7 +25,7 @@
   <label>Active job
     <select name="job_id" required>
       {% for job in active_jobs %}
-      <option value="{{ job.id }}" {% if job.id == selected_job_id %}selected{% endif %}>{{ job.job_code }} — {{ job.name }} ({{ job.weekly_wage }} per week)</option>
+      <option value="{{ job.id }}" {% if job.id == selected_job_id %}selected{% endif %}>{{ job.name }} ({{ job.weekly_wage }} per week)</option>
       {% endfor %}
     </select>
   </label>
@@ -41,7 +41,7 @@
   {% for row in rows %}
   <div style="border-bottom:1px solid #dfe5ec; padding:.6rem 0;">
     <strong>{{ row.enrollment.student_code }} — {{ row.student.display_name or "Unnamed student" }}</strong>
-    <div>{{ row.job.job_code }} — {{ row.job.name }} · {{ row.job.weekly_wage }} points/week (current job rate)</div>
+    <div>{{ row.job.name }} · {{ row.job.weekly_wage }} points/week (current job rate)</div>
     <div>Started {{ row.assignment.started_on.isoformat() }} · {% if row.assignment.ended_on %}Ended {{ row.assignment.ended_on.isoformat() }}{% else %}Active assignment{% endif %}</div>
     {% if not row.job.active %}<div class="muted">Job is inactive</div>{% endif %}
     {% if not row.enrollment.active %}<div class="muted">Student is inactive</div>{% endif %}

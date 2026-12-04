@@ -13,7 +13,7 @@
 {% if rewards %}
   {% for reward in rewards %}
   <div style="border-bottom:1px solid #dfe5ec; padding:.6rem 0;">
-    <strong>{{ reward.reward_code }} — {{ reward.name }}</strong>
+    <strong>{{ reward.name }}</strong>
     <div>{{ reward.price_points }} points · {{ reward.reward_type|title }} · {{ "Active" if reward.active else "Inactive" }}</div>
     {% if availability_windows[reward.id][0] or availability_windows[reward.id][1] %}
       <div class="muted">Purchase window ({{ classroom_timezone }}):
@@ -64,7 +64,6 @@
 <h2>Create Reward</h2>
 <form method="post" action="/classrooms/{{ classroom.id }}/rewards/new">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Reward code <input name="code" required maxlength="32" placeholder="R01"></label>
   <label>Name <input name="name" required maxlength="120" placeholder="Choose Your Seat"></label>
   <label>Type
     <select name="reward_type" required>

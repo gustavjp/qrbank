@@ -97,7 +97,7 @@ def test_combined_runner_posts_each_payment_once_on_retry(engine, monkeypatch):
             db, user_id=teacher.id, classroom_id=room.id, student_code="01", display_name=None, notes=None,
         )
         job = create_job(
-            db, user_id=teacher.id, classroom_id=room.id, code="TEST",
+            db, user_id=teacher.id, classroom_id=room.id,
             name="Synthetic job", weekly_wage=3, notes=None,
         )
         create_job_assignment(

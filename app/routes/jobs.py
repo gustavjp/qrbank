@@ -63,7 +63,7 @@ def _submit(
         raise HTTPException(status_code=400, detail=str(exc))
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="job code is already in use")
+        raise HTTPException(status_code=409, detail="This job could not be saved. Refresh the page and try again.")
     return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -84,14 +84,14 @@ def job_catalog(classroom_id: uuid.UUID, request: Request, db: Session = Depends
 @router.post("/new")
 def new_job(
     classroom_id: uuid.UUID, request: Request,
-    code: str = Form(...), name: str = Form(...), weekly_wage: int = Form(...),
+    name: str = Form(...), weekly_wage: int = Form(...),
     notes: str | None = Form(None), csrf_token: str = Form(...),
     db: Session = Depends(get_db),
 ):
     user = _user(request, db)
     return _submit(request, db, csrf_token,
                    lambda: create_job(db, user_id=user.id, classroom_id=classroom_id,
-                                      code=code, name=name, weekly_wage=weekly_wage,
+                                      name=name, weekly_wage=weekly_wage,
                                       notes=notes),
                    f"/classrooms/{classroom_id}/jobs")
 
@@ -114,14 +114,14 @@ def edit_job_page(
 @router.post("/{job_id}/edit")
 def edit_job(
     classroom_id: uuid.UUID, job_id: uuid.UUID, request: Request,
-    code: str = Form(...), name: str = Form(...), weekly_wage: int = Form(...),
+    name: str = Form(...), weekly_wage: int = Form(...),
     notes: str | None = Form(None), csrf_token: str = Form(...),
     db: Session = Depends(get_db),
 ):
     user = _user(request, db)
     return _submit(request, db, csrf_token,
                    lambda: update_job(db, user_id=user.id, classroom_id=classroom_id,
-                                      job_id=job_id, code=code, name=name,
+                                      job_id=job_id, name=name,
                                       weekly_wage=weekly_wage, notes=notes),
                    f"/classrooms/{classroom_id}/jobs")
 

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+
+from threading import Barrier
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -13,6 +16,8 @@ from app.models.audit import AdminAuditEvent
 from app.models.classroom import Classroom, ClassroomMembership, ClassroomSettings
 from app.models.financial import FinancialRequest, FinancialTransaction
 from app.models.job import Job
+from app.services.jobs import create_job
+from app.services.classrooms import archive_classroom
 from app.services.auth import (
     create_email_verification_token,
     create_user_session,
@@ -63,12 +68,12 @@ def _csrf(client: TestClient) -> str:
 
 def _create(
     client: TestClient, classroom_id: uuid.UUID, *,
-    code: str = "J01", name: str = "Class Librarian",
-    wage: int = 10, notes: str = "Organizes books",
+    name: str = "Class Librarian",
+    wage: int = 10, notes: str = "Organizes books", **extra: str,
 ):
     client.get(f"/classrooms/{classroom_id}/jobs")
     return client.post(f"/classrooms/{classroom_id}/jobs/new", data={
-        "code": code, "name": name, "weekly_wage": str(wage),
+        **extra, "name": name, "weekly_wage": str(wage),
         "notes": notes, "csrf_token": _csrf(client),
     })
 
@@ -87,8 +92,8 @@ def test_create_jobs_in_separate_classrooms_and_record_audit_without_money(engin
     client, owner = _client(engine)
     a = _classroom(engine, owner)
     b = _classroom(engine, owner)
-    assert _create(client, a, code=" j01 ", wage=0).status_code == 303
-    assert _create(client, b, code="j01", wage=25).status_code == 303
+    assert _create(client, a, wage=0).status_code == 303
+    assert _create(client, b, wage=25, code="LEGACY").status_code == 303
 
     job_a, job_b = _job(engine, a), _job(engine, b)
     assert job_a.job_code == job_b.job_code == "J01"
@@ -98,7 +103,8 @@ def test_create_jobs_in_separate_classrooms_and_record_audit_without_money(engin
 
     page = client.get(f"/classrooms/{a}/jobs")
     assert page.status_code == 200
-    assert "J01" in page.text and "Class Librarian" in page.text
+    assert "J01" not in page.text and 'name="code"' not in page.text
+    assert "Class Librarian" in page.text
     assert "Create Job" in page.text
     assert f"/classrooms/{a}/jobs" in client.get(f"/classrooms/{a}").text
 
@@ -129,6 +135,7 @@ def test_edit_and_toggle_are_audited_without_changing_financial_data(engine) -> 
     response = client.get(f"/classrooms/{classroom_id}/jobs/{job_id}/edit")
     assert response.status_code == 200
     assert "Class Librarian" in response.text
+    assert 'name="code"' not in response.text
     edit_data = {
         "code": "j15", "name": "Library Manager",
         "weekly_wage": "75", "notes": "New duties", "csrf_token": _csrf(client),
@@ -145,7 +152,7 @@ def test_edit_and_toggle_are_audited_without_changing_financial_data(engine) -> 
     with Session(engine) as db:
         job = db.get(Job, job_id)
         assert job is not None
-        assert job.job_code == "J15" and job.name == "Library Manager"
+        assert job.job_code == "J01" and job.name == "Library Manager"
         assert job.weekly_wage == 75 and job.active is True
         events = list(db.scalars(select(AdminAuditEvent).where(
             AdminAuditEvent.classroom_id == classroom_id,
@@ -154,6 +161,7 @@ def test_edit_and_toggle_are_audited_without_changing_financial_data(engine) -> 
         assert len(events) == 4
         updates = [event for event in events if event.event_type == "job_updated"]
         assert len(updates) == 1
+        assert updates[0].before_json["code"] == updates[0].after_json["code"] == "J01"
         assert updates[0].before_json["weekly_wage"] == 10
         assert updates[0].after_json["weekly_wage"] == 75
         assert {event.event_type for event in events} == {
@@ -162,6 +170,10 @@ def test_edit_and_toggle_are_audited_without_changing_financial_data(engine) -> 
         assert db.scalar(select(func.count()).select_from(FinancialTransaction).where(
             FinancialTransaction.classroom_id == classroom_id
         )) == 0
+
+    assert client.post(f"/classrooms/{classroom_id}/jobs/{job_id}/edit",
+                       data={**edit_data, "name": "Bad edit", "weekly_wage": "-2"}).status_code == 400
+    assert _job(engine, classroom_id).name == "Library Manager"
 
     # Unchanged edits and redundant status requests must not create fake audit entries.
     assert client.post(f"/classrooms/{classroom_id}/jobs/{job_id}/edit",
@@ -175,17 +187,15 @@ def test_edit_and_toggle_are_audited_without_changing_financial_data(engine) -> 
         )) == 4
 
 
-def test_duplicate_codes_bad_values_and_csrf_fail_without_partial_writes(engine) -> None:
+def test_bad_values_and_csrf_fail_without_partial_writes(engine) -> None:
     client, owner = _client(engine)
     classroom_id = _classroom(engine, owner)
     assert _create(client, classroom_id).status_code == 303
-    assert _create(client, classroom_id, code="j01").status_code == 409
-    assert _create(client, classroom_id, code="bad code").status_code == 400
-    assert _create(client, classroom_id, code="J02", name="  ").status_code == 400
-    assert _create(client, classroom_id, code="J02", wage=-1).status_code == 400
-    assert _create(client, classroom_id, code="J02", wage=2**31).status_code == 400
-    assert _create(client, classroom_id, code="J02", notes="x" * 1001).status_code == 400
-    assert _create(client, classroom_id, code="J02", name="x" * 121).status_code == 400
+    assert _create(client, classroom_id, name="  ").status_code == 400
+    assert _create(client, classroom_id, wage=-1).status_code == 400
+    assert _create(client, classroom_id, wage=2**31).status_code == 400
+    assert _create(client, classroom_id, notes="x" * 1001).status_code == 400
+    assert _create(client, classroom_id, name="x" * 121).status_code == 400
     assert client.post(f"/classrooms/{classroom_id}/jobs/new", data={
         "code": "J02", "name": "Bad CSRF", "weekly_wage": "10",
         "csrf_token": "invalid",
@@ -205,44 +215,19 @@ def test_duplicate_codes_bad_values_and_csrf_fail_without_partial_writes(engine)
         )) == 1
 
 
-def test_update_collision_and_invalid_edit_rollback_existing_values(engine) -> None:
-    client, owner = _client(engine)
-    classroom_id = _classroom(engine, owner)
-    assert _create(client, classroom_id).status_code == 303
-    assert _create(client, classroom_id, code="J02").status_code == 303
-    first_id = _job(engine, classroom_id).id
-    url = f"/classrooms/{classroom_id}/jobs/{first_id}/edit"
-    assert client.post(url, data={
-        "code": "J02", "name": "Collision", "weekly_wage": "100",
-        "csrf_token": _csrf(client),
-    }).status_code == 409
-    assert client.post(url, data={
-        "code": "J03", "name": "Invalid", "weekly_wage": "-2",
-        "csrf_token": _csrf(client),
-    }).status_code == 400
-    with Session(engine) as db:
-        job = db.get(Job, first_id)
-        assert job is not None
-        assert job.job_code == "J01" and job.name == "Class Librarian"
-        assert job.weekly_wage == 10
-        assert db.scalar(select(func.count()).select_from(AdminAuditEvent).where(
-            AdminAuditEvent.target_id == first_id,
-        )) == 1
-
-
 def test_cross_classroom_id_guessing_cannot_read_or_modify_jobs(engine) -> None:
     first_client, first_owner = _client(engine)
     second_client, second_owner = _client(engine)
     first_classroom = _classroom(engine, first_owner)
     second_classroom = _classroom(engine, second_owner)
     assert _create(first_client, first_classroom).status_code == 303
-    assert _create(second_client, second_classroom, code="J02").status_code == 303
+    assert _create(second_client, second_classroom).status_code == 303
     first_job_id = _job(engine, first_classroom).id
-    second_job_id = _job(engine, second_classroom, "J02").id
+    second_job_id = _job(engine, second_classroom).id
 
     assert second_client.get(f"/classrooms/{first_classroom}/jobs").status_code == 404
     assert second_client.get(f"/classrooms/{first_classroom}/jobs/{first_job_id}/edit").status_code == 404
-    assert _create(second_client, first_classroom, code="J03").status_code == 404
+    assert _create(second_client, first_classroom).status_code == 404
 
     # Even an owner of one classroom cannot target a job from another classroom.
     assert first_client.get(f"/classrooms/{first_classroom}/jobs/{second_job_id}/edit").status_code == 404
@@ -253,7 +238,7 @@ def test_cross_classroom_id_guessing_cannot_read_or_modify_jobs(engine) -> None:
     assert first_client.post(f"/classrooms/{first_classroom}/jobs/{second_job_id}/active", data={
         "active": "false", "csrf_token": _csrf(first_client),
     }).status_code == 404
-    assert _job(engine, second_classroom, "J02").weekly_wage == 10
+    assert _job(engine, second_classroom).weekly_wage == 10
 
 
 def test_teacher_can_manage_assistant_read_only_and_ended_membership_denied(engine) -> None:
@@ -269,13 +254,13 @@ def test_teacher_can_manage_assistant_read_only_and_ended_membership_denied(engi
                                 user_id=assistant, role="assistant", created_by_user_id=owner),
         ])
 
-    assert _create(teacher_client, classroom_id, code="T01").status_code == 303
-    job_id = _job(engine, classroom_id, "T01").id
+    assert _create(teacher_client, classroom_id).status_code == 303
+    job_id = _job(engine, classroom_id).id
     assert assistant_client.get(f"/classrooms/{classroom_id}/jobs").status_code == 200
-    assert "T01" in assistant_client.get(f"/classrooms/{classroom_id}/jobs").text
+    assert "Class Librarian" in assistant_client.get(f"/classrooms/{classroom_id}/jobs").text
     assert "Create Job" not in assistant_client.get(f"/classrooms/{classroom_id}/jobs").text
     assert assistant_client.get(f"/classrooms/{classroom_id}/jobs/{job_id}/edit").status_code == 403
-    assert _create(assistant_client, classroom_id, code="A01").status_code == 403
+    assert _create(assistant_client, classroom_id).status_code == 403
     assert assistant_client.post(f"/classrooms/{classroom_id}/jobs/{job_id}/active", data={
         "active": "false", "csrf_token": _csrf(assistant_client),
     }).status_code == 403
@@ -293,7 +278,7 @@ def test_teacher_can_manage_assistant_read_only_and_ended_membership_denied(engi
     assert teacher_client.post(f"/classrooms/{classroom_id}/jobs/{job_id}/active", data={
         "active": "false", "csrf_token": _csrf(teacher_client),
     }).status_code == 404
-    assert _job(engine, classroom_id, "T01").active is True
+    assert _job(engine, classroom_id).active is True
 
 
 def test_anonymous_job_routes_require_login(engine) -> None:
@@ -309,3 +294,55 @@ def test_anonymous_job_routes_require_login(engine) -> None:
         "code": "J99", "name": "No session", "weekly_wage": "0",
         "csrf_token": "missing",
     }).status_code == 401
+
+
+def test_job_codes_include_disabled_rows_and_history_under_concurrent_creates(engine):
+    client, owner = _client(engine)
+    classroom = _classroom(engine, owner)
+    foreign = _classroom(engine, owner)
+    retired_id = uuid.uuid4()
+    with Session(engine) as db, db.begin():
+        db.add_all([
+            Job(
+                id=retired_id, classroom_id=classroom, job_code="J09",
+                name="Inactive definition", active=False, weekly_wage=0,
+            ),
+            Job(
+                id=uuid.uuid4(), classroom_id=classroom, job_code="LEGACY",
+                name="Legacy definition", active=True, weekly_wage=0,
+            ),
+            Job(
+                id=uuid.uuid4(), classroom_id=foreign, job_code="J50",
+                name="Foreign definition", active=True, weekly_wage=0,
+            ),
+        ])
+    assert _create(client, classroom).status_code == 303
+    assert _job(engine, classroom, "J10").active
+    with Session(engine) as db, db.begin():
+        db.add(AdminAuditEvent(
+            id=uuid.uuid4(), classroom_id=classroom, actor_user_id=owner,
+            event_type="job_updated", target_type="job", target_id=retired_id,
+            before_json={"code": "J019"}, after_json={"code": "J09"},
+        ))
+
+    start = Barrier(4)
+
+    def create(index):
+        with Session(engine) as db, db.begin():
+            start.wait(timeout=10)
+            row = create_job(
+                db, user_id=owner, classroom_id=classroom, name=f"New {index}", weekly_wage=0, notes=None,
+            )
+            return row.job_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sorted(pool.map(create, range(4))) == ["J20", "J21", "J22", "J23"]
+
+    assert _job(engine, classroom, "J09").id == retired_id
+    assert not _job(engine, classroom, "J09").active
+    assert _job(engine, classroom, "LEGACY").name == "Legacy definition"
+    assert _job(engine, foreign, "J50").name == "Foreign definition"
+
+    with Session(engine) as db, db.begin():
+        archive_classroom(db, user_id=owner, classroom_id=classroom)
+    assert _create(client, classroom).status_code == 404

@@ -16,7 +16,7 @@
 {% if records %}
   {% for purchase, student_code in records %}
     <div style="border:1px solid #dfe5ec; border-radius:8px; padding:1rem; margin:1rem 0;">
-      <strong>{{ purchase.reward_code_snapshot }} — {{ purchase.reward_name_snapshot }}</strong>
+      <strong>{{ purchase.reward_name_snapshot }}</strong>
       <div><a href="/classrooms/{{ classroom.id }}/students/{{ purchase.enrollment_id }}">Student {{ student_code }}</a> · {{ purchase.price_snapshot }} points · {{ purchase.fulfillment_status|title }}</div>
       <div class="muted">Purchased {{ purchase.purchased_at.strftime("%Y-%m-%d %H:%M UTC") }}</div>
 
