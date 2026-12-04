@@ -5,7 +5,7 @@ import wave
 
 import pytest
 
-from app.services.scan_sounds import DEFAULT_NOTES, MAX_SOUND_BYTES, default_sound, validate_sound
+from app.services.scan_sounds import CUES, DEFAULT_NOTES, MAX_SOUND_BYTES, PRESETS, default_sound, validate_sound
 
 
 def _wav(sample_rate: int, samples: int) -> bytes:
@@ -31,3 +31,12 @@ def test_default_scanner_sounds_are_distinct_valid_small_wav_files():
 def test_sound_validation_rejects_invalid_clips(data):
     with pytest.raises(ValueError):
         validate_sound(data)
+
+
+def test_each_customizable_cue_has_three_distinct_valid_presets():
+    assert list(PRESETS) == ["classic", "soft", "bright"]
+    for cue in CUES:
+        clips = {default_sound(cue, preset) for preset in PRESETS}
+        assert len(clips) == 3
+        assert all(validate_sound(clip) == clip for clip in clips)
+        assert default_sound(cue) == default_sound(cue, "classic")
