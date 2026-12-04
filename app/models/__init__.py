@@ -9,7 +9,7 @@ from app.models.financial import FinancialRequest, FinancialTransaction
 from app.models.job import Job, JobAssignment
 from app.models.reward import Reward
 from app.models.reward_purchase import RewardFulfillmentEvent, RewardInventoryEvent, RewardPurchase
-from app.models.scan_sound import ClassroomScanSound
+from app.models.scan_sound import ClassroomScanSound, ClassroomScanSoundPreset
 from app.models.student import Enrollment, Student
 
 __all__ = [
@@ -23,6 +23,7 @@ __all__ = [
     "Classroom",
     "ClassroomMembership",
     "ClassroomScanSound",
+    "ClassroomScanSoundPreset",
     "ClassroomSettings",
     "Enrollment",
     "FinancialRequest",

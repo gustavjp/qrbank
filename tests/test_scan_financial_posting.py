@@ -18,6 +18,7 @@ from app.models.action import Action
 from app.models.behavior import BehaviorEvent
 from app.models.classroom import ClassroomMembership, ClassroomSettings
 from app.models.financial import FinancialRequest, FinancialTransaction
+from app.models.scan_sound import ClassroomScanSound
 from app.models.student import Enrollment
 from app.services.auth import (
     create_email_verification_token, create_user_session, register_user, verify_email_token,
@@ -659,3 +660,61 @@ def test_scanner_sound_upload_preview_permissions_mute_and_reset(engine):
         archive_classroom(db, user_id=owner, classroom_id=classroom_id)
     assert client.get(audio_url).status_code == 404
     assert upload(client).status_code == 404
+
+
+def test_sound_presets_can_be_previewed_and_selected_without_losing_existing_upload(engine):
+    client, owner = _actor(engine)
+    outsider, teacher = _actor(engine)
+    classroom_id = _classroom(engine, owner)
+    other = _classroom(engine, teacher)
+    root = f"/classrooms/{classroom_id}/scanner-sounds"
+    url = root + "/add.wav"
+    wav = default_sound("student")
+    # Model a classroom that uploaded a clip before the presets upgrade.
+    with Session(engine) as db, db.begin():
+        db.add(ClassroomScanSound(classroom_id=classroom_id, cue="add", wav_bytes=wav))
+
+    page = client.get(root)
+    assert page.status_code == 200
+    assert 'In use: <strong>Custom upload</strong>' in page.text
+    for key in ("classic", "soft", "bright"):
+        assert url + "?preview=" + key in page.text
+        assert client.get(url + "?preview=" + key).content == default_sound("add", key)
+    assert client.get(url).content == wav
+    assert client.get(url + "?preview=invalid").status_code == 404
+    assert outsider.get(url + "?preview=custom").status_code == 404
+
+    def choose(actor, key, cue="add", token=None):
+        return actor.post(root + "/" + cue, data={
+            "operation": "select", "choice": key,
+            "csrf_token": _csrf(actor) if token is None else token,
+        })
+
+    assert choose(client, "nonsense").status_code == 400
+    assert choose(client, "custom", cue="error").status_code == 400
+    assert choose(client, "bright", token="wrong").status_code == 403
+    assert choose(outsider, "bright").status_code == 404
+    assert choose(client, "soft").status_code == 303
+    assert 'In use: <strong>Soft</strong>' in client.get(root).text
+    assert client.get(url).content == default_sound("add", "soft")
+    assert client.get(url + "?preview=custom").content == wav
+    assert client.get(root + "/student.wav").content == default_sound("student")
+    assert outsider.get(f"/classrooms/{other}/scanner-sounds/add.wav").content == default_sound("add")
+
+    assert choose(client, "bright").status_code == 303
+    assert client.get(url).content == default_sound("add", "bright")
+    assert choose(client, "custom").status_code == 303
+    assert client.get(url).content == wav
+    assert client.post(root + "/add", data={
+        "operation": "remove", "csrf_token": _csrf(client),
+    }).status_code == 303
+    assert client.get(url + "?preview=custom").status_code == 404
+    assert client.get(url).content == default_sound("add")
+    assert choose(client, "bright").status_code == 303
+    assert client.post(root + "/add", data={
+        "operation": "upload", "csrf_token": _csrf(client),
+    }, files={"sound": ("new.wav", wav, "audio/wav")}).status_code == 303
+    assert client.get(url).content == wav
+    with Session(engine) as db, db.begin():
+        archive_classroom(db, user_id=owner, classroom_id=classroom_id)
+    assert choose(client, "soft").status_code == 404

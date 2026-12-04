@@ -23,6 +23,24 @@ DEFAULT_NOTES = {
     "neutral": (520, 520),
 }
 
+PRESETS = {"classic": "Classic", "soft": "Soft", "bright": "Bright"}
+PRESET_NOTES = {
+    "classic": DEFAULT_NOTES,
+    "soft": {
+        "student": (490, 550),
+        "add": (392, 494, 587),
+        "deduct": (587, 494, 392),
+        "error": (260, 260),
+    },
+    "bright": {
+        "student": (988,),
+        "add": (784, 1047, 1319),
+        "deduct": (988, 740),
+        "error": (392, 277, 277),
+    },
+}
+PRESET_GAIN = {"classic": 0.18, "soft": 0.12, "bright": 0.16}
+
 
 def _write_pcm(frames: bytes, *, channels: int, width: int, sample_rate: int) -> bytes:
     buffer = io.BytesIO()
@@ -54,15 +72,15 @@ def validate_sound(source: bytes) -> bytes:
     return _write_pcm(frames, channels=channels, width=width, sample_rate=rate)
 
 
-@lru_cache(maxsize=len(DEFAULT_NOTES))
-def default_sound(cue: str) -> bytes:
+@lru_cache(maxsize=24)
+def default_sound(cue: str, preset: str = "classic") -> bytes:
     rate = 16000
     step = int(rate * 0.12)
     length = int(rate * 0.11)
     frames = bytearray()
-    for frequency in DEFAULT_NOTES[cue]:
+    for frequency in PRESET_NOTES[preset][cue]:
         for index in range(step):
             envelope = min(1, index / (0.012 * rate), max(0, (length - index) / (0.045 * rate)))
-            value = round(32767 * 0.18 * envelope * math.sin(math.tau * frequency * index / rate))
+            value = round(32767 * PRESET_GAIN[preset] * envelope * math.sin(math.tau * frequency * index / rate))
             frames.extend(struct.pack("<h", value))
     return _write_pcm(frames, channels=1, width=2, sample_rate=rate)
