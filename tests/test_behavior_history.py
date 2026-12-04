@@ -309,3 +309,58 @@ def test_invalid_behavior_filters_rejected(engine):
     ]:
         response = client.get(base + "?" + query)
         assert response.status_code == 400, (query, response.text)
+
+
+def test_student_trend_counts_events_and_drills_to_matching_notes(engine):
+    client, owner = _actor(engine)
+    outsider, _ = _actor(engine)
+    a = _classroom(engine, owner)
+    b = _classroom(engine, owner)
+    student = _student(engine, owner, a)
+    classmate = _student(engine, owner, a, "02")
+    foreign = _student(engine, owner, b)
+    with Session(engine) as db, db.begin():
+        for classroom, enrollment, kind, instant, note in (
+            (a, student, "positive", "2026-03-08T05:00:00+00:00", "Helpful after midnight"),
+            (a, student, "negative", "2026-03-08T10:00:00+00:00", "Follow classroom expectations"),
+            (a, student, "positive", "2026-03-08T04:59:00+00:00", "Previous local day"),
+            (a, classmate, "positive", "2026-03-08T05:00:00+00:00", "Different student"),
+            (b, foreign, "positive", "2026-03-08T05:00:00+00:00", "Different classroom"),
+        ):
+            db.add(BehaviorEvent(
+                id=uuid.uuid4(), classroom_id=classroom, enrollment_id=enrollment,
+                behavior_type=kind, occurred_at=datetime.fromisoformat(instant), note=note,
+            ))
+        _manual(db, owner, a, student, category="general", points=9, note="Not behavior")
+
+    root = f"/classrooms/{a}/students/{student}"
+    page = client.get(root, params={
+        "behavior_period": "custom", "behavior_from": "2026-03-08", "behavior_to": "2026-03-09",
+    })
+    assert page.status_code == 200
+    assert page.headers["cache-control"] == "private, no-store"
+    assert "Behavior trends" in page.text
+    assert 'aria-label="Mar 08: 1 positive entries"' in page.text
+    assert 'aria-label="Mar 08: 1 negative entries"' in page.text
+    assert 'aria-label="Mar 09: 0 positive entries"' in page.text
+    assert page.text.count("<polyline") == 2
+    link = html.unescape(re.search(r'<a href="([^"]+)" aria-label="Mar 08: 1 positive entries"', page.text)[1])
+    assert f"enrollment_id={student}" in link and link.endswith("#behavior-entries")
+    drill = client.get(link)
+    assert drill.status_code == 200 and "Helpful after midnight" in drill.text
+    for other in ("Previous local day", "Different student", "Different classroom", "Follow classroom expectations"):
+        assert other not in drill.text
+
+    assert outsider.get(root).status_code == 404
+    assert outsider.get(link).status_code == 404
+    assert client.get(f"/classrooms/{a}/students/{foreign}").status_code == 404
+
+    long = client.get(root, params={
+        "behavior_period": "custom", "behavior_from": "2026-03-08", "behavior_to": "2026-04-12",
+    })
+    assert "<strong>Weekly</strong>" in long.text
+    assert 'data-start="2026-03-08" data-end="2026-03-08"' in long.text
+    assert 'data-start="2026-03-09" data-end="2026-03-15"' in long.text
+    invalid = client.get(root, params={"behavior_period": "custom", "behavior_from": "2026-03-08"})
+    assert "Choose both a start date and an end date." in invalid.text
+    assert "Showing this week instead." in invalid.text

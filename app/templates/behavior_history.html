@@ -69,7 +69,7 @@
 <p><a href="{{ export_url }}">Download matching behavior events (CSV)</a></p>
 <p><a href="/classrooms/{{ classroom.id }}/behavior/reasons">View and manage behavior reasons</a></p>
 
-<h2>Events{% if rows %} ({{ rows|length }} on this page){% endif %}</h2>
+<h2 id="behavior-entries">Events{% if rows %} ({{ rows|length }} on this page){% endif %}</h2>
 {% if rows %}
   <div style="display:grid; gap:.65rem;">
     {% for row in rows %}
