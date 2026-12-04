@@ -24,6 +24,12 @@ data. The existing development preview task is not a production runner.
   reset. Account recovery must work with registration disabled. Keep public
   signup closed for the pilot, except during a controlled account-setup window.
   Before public signup, confirm abuse controls for sign-in and email requests.
+  The offline rehearsal in `tests/test_release_email_rehearsal.py` uses
+  fictional addresses and intercepts SMTP. It is not proof of provider login,
+  DNS authentication, or inbox delivery. In a separate approved rehearsal,
+  use a controlled inbox and the intended public hostname; verify sender and
+  arrival, open both emailed links, and check that recovery still works after
+  closing registration. Record pass/fail without recording passwords or links.
 - With two dummy teachers, confirm each can see only their own classes. With
   dummy students, test starting balance, scan, duplicate submission, a
   reversal, reward purchase/refund, and exported balance versus ledger history.
