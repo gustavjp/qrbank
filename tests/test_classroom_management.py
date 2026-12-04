@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 
 from fastapi.testclient import TestClient
@@ -231,6 +232,18 @@ def test_owner_can_update_classroom_settings_without_rewriting_balances(engine) 
     )
     assert updated.status_code == 303
     assert updated.headers["location"] == f"/classrooms/{classroom_id}/settings?saved=1"
+
+    saved = client.get(updated.headers["location"])
+    assert '<select name="timezone" required>' in saved.text
+    assert '<option value="America/Chicago" selected>America/Chicago</option>' in saved.text
+    for field, selected in (("weekly_allowance_day", 1), ("weekly_wage_day", 2)):
+        block = re.search(rf'<select name="{field}" required>(.*?)</select>', saved.text, re.S)[1]
+        assert re.findall(r'<option value="(\d)"(?: selected)?>(\w+)</option>', block) == [
+            (str(day), name) for day, name in enumerate(
+                ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+            )
+        ]
+        assert f'<option value="{selected}" selected>' in block
 
     with Session(engine) as db:
         classroom = db.get(Classroom, classroom_id)
