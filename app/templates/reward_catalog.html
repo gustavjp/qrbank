@@ -39,8 +39,8 @@
           <input type="hidden" name="expected_price" value="{{ reward.price_points }}">
           <label>Purchase for student
             <select name="enrollment_id" required>
-              {% for enrollment in enrollments %}
-                <option value="{{ enrollment.id }}" {% if reward.id == selected_reward_id and enrollment.id == selected_enrollment_id %}selected{% endif %}>{{ enrollment.student_code }}</option>
+              {% for enrollment, display_name in enrollments %}
+                <option value="{{ enrollment.id }}" {% if reward.id == selected_reward_id and enrollment.id == selected_enrollment_id %}selected{% endif %}>{% if display_name %}{{ display_name }} · {% endif %}{{ enrollment.student_code }}</option>
               {% endfor %}
             </select>
           </label>

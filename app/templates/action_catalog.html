@@ -16,7 +16,7 @@
   {% for action in actions %}
   <div style="border-bottom:1px solid #dfe5ec; padding:.6rem 0;">
     <strong>{{ action.action_code }} — {{ action.name }}</strong>
-    <div>{{ action.action_kind }} · {{ "+" if action.amount > 0 else "" }}{{ action.amount }} points · {{ "Active" if action.active else "Inactive" }}</div>
+    <div>{{ action.action_kind|action_category_label }} · {{ "+" if action.amount > 0 else "" }}{{ action.amount }} points · {{ "Active" if action.active else "Inactive" }}</div>
     {% if can_manage %}
     <a href="/classrooms/{{ classroom.id }}/actions/{{ action.id }}/edit">Edit</a>
     <form style="display:inline" method="post" action="/classrooms/{{ classroom.id }}/actions/{{ action.id }}/active">
@@ -37,7 +37,7 @@
   <label>Name <input name="name" required placeholder="General +5"></label>
   <label>Category
     <select name="kind" required>
-      {% for kind in kinds %}<option value="{{ kind }}">{{ kind }}</option>{% endfor %}
+      {% for kind in kinds %}<option value="{{ kind }}">{{ kind|action_category_label }}</option>{% endfor %}
     </select>
   </label>
   <label>Signed points <input type="number" name="amount" required value="5"></label>

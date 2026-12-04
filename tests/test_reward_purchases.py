@@ -295,6 +295,24 @@ def test_insufficient_funds_even_when_negative_balances_are_allowed(engine):
         assert db.get(Enrollment, student).current_balance == 5
 
 
+def test_reward_student_dropdown_uses_display_name_and_classroom_code(engine):
+    client, owner = _client(engine)
+    classroom = _classroom(engine, owner)
+    other = _classroom(engine, owner)
+    student = _enrollment(engine, classroom, code="04")
+    anonymous = _enrollment(engine, classroom, code="05")
+    _enrollment(engine, other, code="06")
+    _enrollment(engine, classroom, code="07", active=False)
+    _reward(engine, classroom)
+    with Session(engine) as db, db.begin():
+        db.get(Student, db.get(Enrollment, anonymous).student_id).display_name = None
+    page = client.get(f"/classrooms/{classroom}/rewards")
+    assert page.status_code == 200
+    assert f'<option value="{student}" >Student 04 · 04</option>' in page.text
+    assert f'<option value="{anonymous}" >05</option>' in page.text
+    assert "Student 06" not in page.text and "Student 07" not in page.text
+
+
 def test_browser_insufficient_points_keeps_both_purchase_pages_and_preserves_stock(engine):
     client, owner = _client(engine)
     classroom = _classroom(engine, owner)

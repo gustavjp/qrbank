@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import time
+from functools import lru_cache
+from zoneinfo import available_timezones
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -26,6 +28,11 @@ from app.web import templates
 
 
 router = APIRouter(prefix="/classrooms", tags=["classrooms"])
+
+
+@lru_cache(maxsize=1)
+def _timezone_choices() -> tuple[str, ...]:
+    return tuple(sorted(available_timezones()))
 
 
 def _form_response(
@@ -266,6 +273,7 @@ def classroom_settings_page(
             "access": access,
             "classroom": access.classroom,
             "settings": classroom_settings,
+            "timezone_choices": _timezone_choices(),
             "can_edit": access.membership.role == "owner",
             "saved": bool(saved),
         },
@@ -354,6 +362,7 @@ def update_classroom_settings(
                 "access": access,
                 "classroom": access.classroom,
                 "settings": classroom_settings,
+                "timezone_choices": _timezone_choices(),
                 "can_edit": access.membership.role == "owner",
                 "error": str(exc),
             },

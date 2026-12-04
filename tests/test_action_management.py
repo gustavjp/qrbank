@@ -114,6 +114,13 @@ def test_action_and_quick_action_creation_is_classroom_scoped_and_audited(engine
     assert "QA1" in page.text
     assert "A01" in page.text
 
+    for view in (page, client.get(f"/classrooms/{classroom_id}/actions/{action_id}/edit")):
+        assert view.status_code == 200
+        assert '>Negative Behavior</option>' in view.text
+        assert '>Positive Behavior</option>' in view.text
+        assert '>General</option>' in view.text
+        assert '>behavior_negative</option>' not in view.text
+
 
 def test_edit_and_toggle_preserve_ids_and_audit_before_after(engine) -> None:
     client, owner = _client(engine)

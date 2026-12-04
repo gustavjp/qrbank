@@ -28,7 +28,7 @@ from app.services.rewards import (
     get_reward, list_rewards, reward_availability_status,
     set_reward_active, set_reward_availability, update_reward,
 )
-from app.models.student import Enrollment
+from app.models.student import Enrollment, Student
 from app.web import templates
 
 
@@ -107,10 +107,12 @@ def catalog_response(
     except ClassroomNotFoundError:
         raise HTTPException(status_code=404, detail="classroom not found")
     can_manage = catalog.access.membership.role in MANAGER_ROLES
-    enrollments = list(db.scalars(select(Enrollment).where(
+    enrollments = db.execute(select(Enrollment, Student.display_name).join(
+        Student, Student.id == Enrollment.student_id,
+    ).where(
         Enrollment.classroom_id == classroom_id,
         Enrollment.active.is_(True),
-    ).order_by(Enrollment.student_code))) if can_manage else []
+    ).order_by(Enrollment.student_code)).all() if can_manage else []
     timezone_settings = db.get(ClassroomSettings, classroom_id)
     timezone_name = timezone_settings.timezone if timezone_settings else "America/New_York"
     now = datetime.now(timezone.utc)
@@ -288,7 +290,7 @@ def reward_inventory_page(
 @router.post("/{reward_id}/inventory/enable")
 def enable_inventory(
     classroom_id: uuid.UUID, reward_id: uuid.UUID, request: Request,
-    initial_quantity: int = Form(...), note: str = Form(...),
+    initial_quantity: int = Form(...), note: str | None = Form(None),
     csrf_token: str = Form(...), db: Session = Depends(get_db),
 ):
     user = _user(request, db)

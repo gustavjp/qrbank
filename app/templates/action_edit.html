@@ -10,7 +10,7 @@
   <label>Name <input name="name" required value="{{ action.name }}"></label>
   <label>Category
     <select name="kind" required>
-      {% for kind in kinds %}<option value="{{ kind }}" {% if kind == action.action_kind %}selected{% endif %}>{{ kind }}</option>{% endfor %}
+      {% for kind in kinds %}<option value="{{ kind }}" {% if kind == action.action_kind %}selected{% endif %}>{{ kind|action_category_label }}</option>{% endfor %}
     </select>
   </label>
   <label>Signed points <input type="number" name="amount" required value="{{ action.amount }}"></label>

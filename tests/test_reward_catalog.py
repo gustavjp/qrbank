@@ -435,14 +435,18 @@ def test_inventory_initial_stock_validation_and_stale_forms(engine):
     assert _adjust_stock(client, classroom, reward_id, expected=0, new=3).status_code == 409
     assert _enable_stock(client, classroom, reward_id, quantity=-1).status_code == 400
     assert _enable_stock(client, classroom, reward_id, quantity=2**31).status_code == 400
-    assert _enable_stock(client, classroom, reward_id, quantity=3, note=" ").status_code == 400
-    assert _enable_stock(client, classroom, reward_id, quantity=3).status_code == 303
+    assert _enable_stock(client, classroom, reward_id, quantity=3, note="x" * 501).status_code == 400
+    assert "Reason / initial count source (optional)" in client.get(url).text
+    assert client.post(url + "/enable", data={
+        "initial_quantity": "3", "csrf_token": _csrf(client),
+    }).status_code == 303
     assert _enable_stock(client, classroom, reward_id, quantity=3).status_code == 409
     initial = _inventory_events(engine, reward_id)
     assert len(initial) == 1
     assert (initial[0].event_type, initial[0].delta, initial[0].quantity_after) == (
         "initial_stock", 3, 3,
     )
+    assert initial[0].note == "Initial count"
     assert _adjust_stock(client, classroom, reward_id, expected=3, new=4).status_code == 303
     assert _adjust_stock(client, classroom, reward_id, expected=3, new=5).status_code == 409
     assert _adjust_stock(client, classroom, reward_id, expected=4, new=4).status_code == 409

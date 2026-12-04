@@ -67,7 +67,7 @@
         {% if tx.action_code_snapshot %}<div>Action: {{ tx.action_code_snapshot }}{% if tx.action_name_snapshot %} — {{ tx.action_name_snapshot }}{% endif %}</div>{% endif %}
         {% if tx.quick_action_code_snapshot %}<div>Quick Action: {{ tx.quick_action_code_snapshot }}</div>{% endif %}
         {% if tx.manual_category %}<div>Category: {{ tx.manual_category|replace("_", " ")|title }}</div>{% endif %}
-        {% if tx.action_kind_snapshot %}<div>Action category: {{ tx.action_kind_snapshot|replace("_", " ")|title }}</div>{% endif %}
+        {% if tx.action_kind_snapshot %}<div>Action category: {{ tx.action_kind_snapshot|action_category_label }}</div>{% endif %}
         {% if tx.adjustment_target_balance is not none %}<div>Target balance: {{ tx.adjustment_target_balance }}</div>{% endif %}
         {% if tx.note %}<div>Note: {{ tx.note }}</div>{% endif %}
         {% if row.reverses_number is not none %}<div>Reverses TX{{ "%06d"|format(row.reverses_number) }}</div>{% endif %}

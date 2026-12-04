@@ -98,7 +98,7 @@ def _event(
 def enable_reward_inventory(
     db: Session, *, actor_user_id: uuid.UUID,
     classroom_id: uuid.UUID, reward_id: uuid.UUID,
-    initial_quantity: int, note: str,
+    initial_quantity: int, note: str | None = None,
 ) -> RewardInventoryResult:
     """Enable tracking once, atomically recording the initial count.
 
@@ -106,7 +106,10 @@ def enable_reward_inventory(
     because the inventory event table requires nonzero deltas.
     """
     _validate_quantity(initial_quantity)
-    clean_note = _validate_note(note)
+    if note is None or (isinstance(note, str) and not note.strip()):
+        clean_note = "Initial count"
+    else:
+        clean_note = _validate_note(note)
     reward = _manager_and_locked_reward(
         db, actor_user_id=actor_user_id,
         classroom_id=classroom_id, reward_id=reward_id,
