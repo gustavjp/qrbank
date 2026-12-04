@@ -580,6 +580,15 @@ REVERSIBLE_TRANSACTION_TYPES = frozenset({
 })
 
 
+REVERSAL_REJECTION_MESSAGES = {
+    "already_reversed": "This transaction has already been directly reversed.",
+    "unsupported_transaction_type": "This transaction needs a domain-specific refund or correction workflow.",
+    "amount_out_of_range": "The reversal amount exceeds the supported integer range.",
+    "insufficient_balance": "Insufficient balance to reverse this transaction.",
+    "balance_out_of_range": "The resulting balance exceeds the supported integer range.",
+}
+
+
 @dataclass(frozen=True)
 class CorrectionPostingResult:
     transaction: FinancialTransaction | None

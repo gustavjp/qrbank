@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.main import app
+from app.models.audit import AdminAuditEvent
 from app.models.classroom import ClassroomMembership, ClassroomSettings
 from app.models.financial import FinancialRequest, FinancialTransaction
 from app.models.student import Enrollment
 from app.services.auth import (
     create_email_verification_token, create_user_session, register_user, verify_email_token,
 )
-from app.services.classrooms import create_classroom_for_owner
+from app.services.classrooms import archive_classroom, create_classroom_for_owner
 from app.services.financial import post_balance_adjustment, post_transaction_reversal
 from app.services.students import create_student_enrollment
 
@@ -391,8 +392,112 @@ def test_nonstandard_financial_sources_need_domain_specific_reversal(engine):
     assert response.status_code == 422
     assert "domain-specific refund" in response.text
     detail = _detail(client, classroom_id, enrollment_id)
-    assert "Reverse TX" in detail.text  # Ordinary entries remain reversible.
+    assert "Reverse TX" not in detail.text
+    reward_detail = client.get(f"/classrooms/{classroom_id}/transactions/{purchase_id}")
+    assert "Post reversal" not in reward_detail.text
 
     with Session(engine) as db:
         assert db.get(Enrollment, enrollment_id).current_balance == 7
         assert [tx.amount for tx in _ledger(db, enrollment_id)] == [10, -3]
+
+
+def test_transaction_detail_links_notes_and_confirmed_reversals(engine):
+    client, owner = _actor(engine)
+    room = _classroom(engine, owner)
+    enrollment = _student(engine, owner, room)
+    _detail(client, room, enrollment)
+    assert _adjust(client, room, enrollment, target="10", note="Original reason").status_code == 303
+    with Session(engine) as db:
+        original = _ledger(db, enrollment)[0].id
+
+    root = f"/classrooms/{room}/transactions"
+    url = f"{root}/{original}"
+    student = _detail(client, room, enrollment)
+    assert f'href="{url}"' in student.text
+    assert "Reversal reason / note" not in student.text
+    assert f'href="{url}"' in client.get(root).text
+    page = client.get(url)
+    assert page.status_code == 200 and "Original reason" in page.text
+    assert "Confirm this reversal" in page.text
+
+    def submit(suffix, note, request_id, **extra):
+        return client.post(url + suffix, headers={"Accept": "text/html"}, data={
+            "csrf_token": _csrf(client), "note": note, "request_id": str(request_id), **extra,
+        })
+
+    note_id = uuid.uuid4()
+    assert submit("/notes", " <em>Follow-up</em> ", note_id).status_code == 303
+    assert submit("/notes", "<em>Follow-up</em>", note_id).status_code == 303
+    assert submit("/notes", "Different note", note_id).status_code == 409
+    assert submit("/notes", "Another note", uuid.uuid4()).status_code == 303
+    assert submit("/notes", " ", uuid.uuid4()).status_code == 400
+    page = client.get(url)
+    assert page.text.count("&lt;em&gt;Follow-up&lt;/em&gt;") == 1
+    assert "Another note" in page.text and "Original reason" in page.text
+    assert "Different note" not in page.text and "UTC" in page.text
+    with Session(engine) as db:
+        assert [tx.amount for tx in _ledger(db, enrollment)] == [10]
+        assert db.get(Enrollment, enrollment).current_balance == 10
+
+    reverse_id = uuid.uuid4()
+    assert submit("/reverse", "Correct this", reverse_id).status_code == 400
+    reversed_response = submit("/reverse", "Correct this", reverse_id, confirm="true")
+    assert reversed_response.status_code == 303
+    assert reversed_response.headers["location"] == url + "?result=reversed"
+    assert submit("/reverse", "Correct this", reverse_id, confirm="true").status_code == 303
+    rejected = submit("/reverse", "Try twice", uuid.uuid4(), confirm="true")
+    assert rejected.status_code == 422 and "already been directly reversed" in rejected.text
+    with Session(engine) as db:
+        original_row, undo = _ledger(db, enrollment)
+        assert [original_row.amount, undo.amount] == [10, -10]
+        assert original_row.note == "Original reason" and undo.note == "Correct this"
+        assert db.get(Enrollment, enrollment).current_balance == 0
+        note_event = db.get(AdminAuditEvent, note_id)
+        assert note_event.actor_user_id == owner and note_event.after_json == {"note": "<em>Follow-up</em>"}
+        assert note_event.occurred_at is not None
+        undo_url = f"{root}/{undo.id}"
+    assert f'href="{undo_url}"' in client.get(url).text
+    assert "Post reversal" not in client.get(url).text
+    assert f'href="{url}"' in client.get(undo_url).text
+
+
+def test_transaction_detail_tenant_role_csrf_and_archive_guards(engine):
+    owner_client, owner = _actor(engine)
+    outsider_client, outsider = _actor(engine)
+    room = _classroom(engine, owner, starting_balance=5)
+    other = _classroom(engine, owner)
+    enrollment = _student(engine, owner, room)
+    with Session(engine) as db:
+        tx_id = _ledger(db, enrollment)[0].id
+    url = f"/classrooms/{room}/transactions/{tx_id}"
+    assert outsider_client.get(url).status_code == 404
+    assert owner_client.get(f"/classrooms/{other}/transactions/{tx_id}").status_code == 404
+    assert TestClient(app, follow_redirects=False).get(url).status_code == 303
+    with Session(engine) as db, db.begin():
+        db.add(ClassroomMembership(
+            id=uuid.uuid4(), classroom_id=room, user_id=outsider,
+            role="assistant", created_by_user_id=owner,
+        ))
+    outsider_page = outsider_client.get(url)
+    assert outsider_page.status_code == 200
+    assert "Add note" not in outsider_page.text and "Post reversal" not in outsider_page.text
+
+    def post(client, path, token=None):
+        return client.post(url + path, data={
+            "note": "No change", "request_id": str(uuid.uuid4()), "confirm": "true",
+            "csrf_token": _csrf(client) if token is None else token,
+        })
+
+    for path in ("/notes", "/reverse"):
+        assert post(outsider_client, path).status_code == 403
+        assert post(owner_client, path, token="bad").status_code == 403
+    with Session(engine) as db, db.begin():
+        archive_classroom(db, user_id=owner, classroom_id=room)
+    archived = owner_client.get(url)
+    assert archived.status_code == 200
+    assert "Archived classroom" in archived.text
+    assert "Add note" not in archived.text and "Post reversal" not in archived.text
+    assert post(owner_client, "/notes").status_code == 404
+    assert post(owner_client, "/reverse").status_code == 403
+    with Session(engine) as db:
+        assert [tx.amount for tx in _ledger(db, enrollment)] == [5]

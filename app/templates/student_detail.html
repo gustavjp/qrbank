@@ -54,12 +54,12 @@
 {% endif %}
 {% endif %}
 
-<h2>Reward purchase history</h2>
+<h2 id="reward-purchases">Reward purchase history</h2>
 <p><a href="/classrooms/{{ classroom.id }}/reward-purchases">View classroom reward fulfillment and audit history</a></p>
 {% if reward_purchases %}
   <ul>
     {% for purchase in reward_purchases %}
-      <li>
+      <li id="reward-purchase-{{ purchase.id }}">
         {{ purchase.reward_code_snapshot }} — {{ purchase.reward_name_snapshot }} · {{ purchase.price_snapshot }} points · {{ purchase.fulfillment_status|title }}
         {% if can_manage and purchase.fulfillment_status in ("unused", "redeemed") %}
           <form method="post" action="/classrooms/{{ classroom.id }}/students/{{ enrollment.id }}/reward-purchases/{{ purchase.id }}/fulfill">
@@ -170,7 +170,7 @@
   <div style="display:grid; gap:.6rem;">
     {% for tx in transactions %}
       <div style="border:1px solid #dfe5ec; border-radius:8px; padding:.75rem;">
-        <strong>TX{{ "%06d"|format(tx.display_number) }}</strong>
+        <strong><a href="/classrooms/{{ classroom.id }}/transactions/{{ tx.id }}">TX{{ "%06d"|format(tx.display_number) }}</a></strong>
         · {{ tx.transaction_type }}
         · {% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}
         <div class="muted">Balance {{ tx.balance_before }} → {{ tx.balance_after }}</div>
@@ -184,15 +184,6 @@
         {% set undo = reversed_by.get(tx.id) %}
         {% if undo %}
           <div class="muted">Reversed by TX{{ "%06d"|format(undo.display_number) }}</div>
-        {% elif can_manage and tx.transaction_type in reversible_types and not (tx.transaction_type == "reversal" and tx.reward_id is not none) %}
-          <form method="post" action="/classrooms/{{ classroom.id }}/students/{{ enrollment.id }}/transactions/{{ tx.id }}/reverse">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="request_id" value="{{ reversal_request_ids[tx.id] }}">
-            <label>Reversal reason / note
-              <input type="text" name="note" maxlength="500" required placeholder="Why is this transaction being reversed?">
-            </label>
-            <button class="secondary" type="submit">Reverse TX{{ "%06d"|format(tx.display_number) }}</button>
-          </form>
         {% endif %}
         <div class="muted">{{ tx.occurred_at.strftime("%Y-%m-%d %H:%M UTC") }} · Source: {{ tx.source }}</div>
       </div>

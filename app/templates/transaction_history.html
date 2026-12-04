@@ -58,7 +58,7 @@
     {% for row in rows %}
       {% set tx = row.transaction %}
       <div style="border:1px solid #dfe5ec; border-radius:8px; padding:.8rem;">
-        <strong>TX{{ "%06d"|format(tx.display_number) }}</strong>
+        <strong><a href="/classrooms/{{ classroom.id }}/transactions/{{ tx.id }}">TX{{ "%06d"|format(tx.display_number) }}</a></strong>
         · {{ tx.transaction_type|replace("_", " ")|title }}
         · <strong>{% if tx.amount > 0 %}+{% endif %}{{ tx.amount }}</strong>
         <div><a href="/classrooms/{{ classroom.id }}/students/{{ tx.enrollment_id }}">Student {{ tx.student_code_snapshot }}</a></div>
