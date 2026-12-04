@@ -18,6 +18,7 @@ from app.services.qr_codes import FORMATS, qr_command, render_qr
 from app.services.qr_printing import (
     LAYOUTS, MAX_PRINT_ITEMS, PAPERS, PrintableQr, generate_printable_pdf,
 )
+from app.services.students import StudentNotFoundError, get_enrollment
 from app.web import templates
 
 
@@ -184,6 +185,29 @@ def qr_export_zip(
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.get("/student/{enrollment_id}")
+def student_qr_label(
+    classroom_id: uuid.UUID, enrollment_id: uuid.UUID, request: Request,
+    db: Session = Depends(get_db),
+):
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse("/auth/login", status_code=303)
+    try:
+        record = get_enrollment(
+            db, user_id=user.id, classroom_id=classroom_id, enrollment_id=enrollment_id,
+        )
+    except (ClassroomNotFoundError, StudentNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail="active QR entity not found") from exc
+    if not record.enrollment.active:
+        raise HTTPException(status_code=404, detail="active QR entity not found")
+    return templates.TemplateResponse(
+        request=request, name="student_qr_label.html",
+        context={"classroom": record.access.classroom, "enrollment": record.enrollment},
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 

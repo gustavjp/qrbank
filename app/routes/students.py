@@ -45,6 +45,7 @@ from app.services.students import (
     list_enrollments,
     select_classroom_enrollments,
     set_enrollment_active,
+    suggest_student_code,
     update_student_enrollment,
 )
 from app.web import templates
@@ -241,24 +242,18 @@ def new_student_page(
         return RedirectResponse("/auth/login", status_code=status.HTTP_303_SEE_OTHER)
 
     try:
-        access, _ = list_enrollments(
-            db,
-            user_id=user.id,
-            classroom_id=classroom_id,
+        access, suggestion = suggest_student_code(
+            db, user_id=user.id, classroom_id=classroom_id,
         )
     except ClassroomNotFoundError:
         raise _not_found()
-
-    if access.membership.role not in STUDENT_MANAGER_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="owner or teacher permission is required",
-        )
+    except ClassroomPermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     return _form_response(
         request,
         template_name="student_new.html",
-        context={"classroom": access.classroom},
+        context={"classroom": access.classroom, "student_code": suggestion},
     )
 
 
@@ -313,6 +308,7 @@ def create_student(
         )
     except IntegrityError:
         db.rollback()
+        _, suggestion = suggest_student_code(db, user_id=user.id, classroom_id=classroom_id)
         return _form_response(
             request,
             template_name="student_new.html",
@@ -320,6 +316,7 @@ def create_student(
                 "classroom": None,
                 "error": "That student code is already in use in this classroom.",
                 "student_code": student_code,
+                "next_code": suggestion,
                 "display_name": display_name,
                 "notes": notes,
                 "classroom_id": classroom_id,

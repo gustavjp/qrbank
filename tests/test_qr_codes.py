@@ -101,6 +101,35 @@ def test_qr_center_lists_current_codes_and_downloads_without_transactions(engine
         )) == 0
 
 
+def test_printable_single_student_label_uses_saved_code_and_classroom_access(engine):
+    owner_client, owner = _client(engine)
+    classroom_id, student_id, _, _ = _classroom_with_student(engine, owner)
+    other_client, _ = _client(engine)
+    foreign_room, _, _, _ = _classroom_with_student(engine, owner)
+    label = f"/classrooms/{classroom_id}/qr/student/{student_id}"
+    detail = f"/classrooms/{classroom_id}/students/{student_id}"
+    page = owner_client.get(detail)
+    assert page.status_code == 200
+    assert page.text.count(f'href="{label}"') == 2
+    first = owner_client.get(label)
+    assert first.status_code == 200 and "STUDENT:01" in first.text
+    assert f'src="{label}/svg"' in first.text
+    assert first.headers["cache-control"] == "private, no-store"
+    assert other_client.get(label).status_code == 404
+    assert owner_client.get(f"/classrooms/{foreign_room}/qr/student/{student_id}").status_code == 404
+    assert TestClient(app, follow_redirects=False).get(label).status_code == 303
+    assert owner_client.post(detail + "/edit", data={
+        "student_code": "12", "csrf_token": owner_client.cookies[settings.csrf_cookie_name],
+    }).status_code == 303
+    refreshed = owner_client.get(label)
+    assert "STUDENT:12" in refreshed.text and "STUDENT:01" not in refreshed.text
+    assert owner_client.get(label + "/svg").content == render_qr("STUDENT:12", "svg")
+    assert owner_client.post(detail + "/deactivate", data={
+        "csrf_token": owner_client.cookies[settings.csrf_cookie_name],
+    }).status_code == 303
+    assert owner_client.get(label).status_code == 404
+
+
 def test_qr_downloads_are_tenant_scoped_and_require_login(engine):
     owner_client, owner = _client(engine)
     classroom_id, student_id, quick_id, action_id = _classroom_with_student(engine, owner)
