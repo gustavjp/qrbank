@@ -1,0 +1,62 @@
+<section id="behavior-trends" aria-labelledby="behavior-trends-title">
+  <h2 id="behavior-trends-title">Behavior trends</h2>
+  <p class="muted">Counts behavior entries, not points. A reversed points transaction does not erase its behavior entry.</p>
+  {% if behavior_error %}<p class="error" role="alert">{{ behavior_error }} Showing this week instead.</p>{% endif %}
+  <form method="get" action="/classrooms/{{ classroom.id }}/students/{{ enrollment.id }}#behavior-trends">
+    <label>Date range
+      <select name="behavior_period">
+        <option value="week"{% if behavior_period == "week" %} selected{% endif %}>This week</option>
+        <option value="month"{% if behavior_period == "month" %} selected{% endif %}>Last 30 days</option>
+        <option value="custom"{% if behavior_period == "custom" %} selected{% endif %}>Custom dates</option>
+      </select>
+    </label>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(8rem,1fr)); gap:.6rem;">
+      <label>Start date (custom only)<input type="date" name="behavior_from" value="{{ behavior_from or behavior_trend.starts_on.isoformat() }}"></label>
+      <label>End date (custom only)<input type="date" name="behavior_to" value="{{ behavior_to or behavior_trend.ends_on.isoformat() }}"></label>
+    </div>
+    <button class="secondary" type="submit">Show range</button>
+  </form>
+  <p><strong>{{ "Weekly" if behavior_trend.weekly else "Daily" }}</strong> · {{ behavior_trend.starts_on.isoformat() }} to {{ behavior_trend.ends_on.isoformat() }} · {{ behavior_trend.timezone_name }}</p>
+  <p style="display:flex;gap:1rem;flex-wrap:wrap;">
+    <span style="color:#146247;">● Positive</span>
+    <span style="color:#9e4322;">◆ Negative (dashed)</span>
+  </p>
+  <p class="muted">Select a point to see its entries and notes. You can also use the counts below.</p>
+  <div style="overflow-x:auto; border:1px solid #dfe5ec; border-radius:8px;" role="region" aria-label="Scrollable behavior history chart" tabindex="0">
+    <svg xmlns="http://www.w3.org/2000/svg" width="{{ behavior_trend.width }}" height="194" viewBox="0 0 {{ behavior_trend.width }} 194" aria-labelledby="behavior-chart-title">
+      <title id="behavior-chart-title">Positive and negative behavior entries</title>
+      <line x1="35" y1="28" x2="{{ behavior_trend.width - 18 }}" y2="28" stroke="#dfe5ec"/>
+      <line x1="35" y1="154" x2="{{ behavior_trend.width - 18 }}" y2="154" stroke="#dfe5ec"/>
+      <text x="30" y="32" text-anchor="end" font-size="11">{{ behavior_trend.peak }}</text>
+      <text x="30" y="158" text-anchor="end" font-size="11">0</text>
+      <polyline points="{{ behavior_trend.positive_line }}" fill="none" stroke="#146247" stroke-width="2"/>
+      <polyline points="{{ behavior_trend.negative_line }}" fill="none" stroke="#9e4322" stroke-width="2" stroke-dasharray="5 3"/>
+      {% for point in behavior_trend.points %}
+        {% if point.show_label %}<text x="{{ point.x }}" y="180" text-anchor="middle" font-size="10">{{ point.starts_on.strftime("%b %d") }}</text>{% endif %}
+        <a href="{{ point.positive_url }}" aria-label="{{ point.label }}: {{ point.positive }} positive entries">
+          <title>{{ point.label }}: {{ point.positive }} positive entries</title>
+          <circle cx="{{ point.x - 6 }}" cy="{{ point.y_positive }}" r="5" fill="#146247" stroke="white"/>
+        </a>
+        <a href="{{ point.negative_url }}" aria-label="{{ point.label }}: {{ point.negative }} negative entries">
+          <title>{{ point.label }}: {{ point.negative }} negative entries</title>
+          <rect x="{{ point.x + 2 }}" y="{{ point.y_negative - 4 }}" width="8" height="8" transform="rotate(45 {{ point.x + 6 }} {{ point.y_negative }})" fill="#9e4322" stroke="white"/>
+        </a>
+      {% endfor %}
+    </svg>
+  </div>
+  <details>
+    <summary>View counts and entry links as a table</summary>
+    <table style="width:100%; text-align:left; margin-top:.5rem;">
+      <thead><tr><th scope="col">Date</th><th scope="col">Positive</th><th scope="col">Negative</th></tr></thead>
+      <tbody>
+        {% for point in behavior_trend.points %}
+        <tr data-start="{{ point.starts_on.isoformat() }}" data-end="{{ point.ends_on.isoformat() }}">
+          <th scope="row">{{ point.label }}</th>
+          <td><a href="{{ point.positive_url }}" aria-label="{{ point.label }}: {{ point.positive }} positive entries">{{ point.positive }}</a></td>
+          <td><a href="{{ point.negative_url }}" aria-label="{{ point.label }}: {{ point.negative }} negative entries">{{ point.negative }}</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>

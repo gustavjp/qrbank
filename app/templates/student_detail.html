@@ -24,6 +24,8 @@
   <div style="font-size:2rem; font-weight:700;">{{ enrollment.current_balance }}</div>
 </div>
 
+{% include "student_behavior_trend.html" %}
+
 {% if can_manage and enrollment.active %}
 <h2>Purchase reward</h2>
 {% if available_rewards %}

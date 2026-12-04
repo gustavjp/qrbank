@@ -48,6 +48,7 @@ from app.services.students import (
     suggest_student_code,
     update_student_enrollment,
 )
+from app.services.student_behavior_trends import TrendRangeError, student_behavior_trend
 from app.web import templates
 
 
@@ -343,6 +344,9 @@ def student_detail(
     purchased: int = 0,
     refunded: int = 0,
     fulfilled: int = 0,
+    behavior_period: str = "week",
+    behavior_from: str = "",
+    behavior_to: str = "",
     db: Session = Depends(get_db),
 ):
     user = current_user_from_request(request, db)
@@ -356,6 +360,7 @@ def student_detail(
         adjusted=bool(adjusted), reversed=bool(reversed),
         replayed=bool(replayed), purchased=bool(purchased),
         refunded=bool(refunded), fulfilled=bool(fulfilled),
+        behavior_period=behavior_period, behavior_from=behavior_from, behavior_to=behavior_to,
     )
 
 
@@ -366,6 +371,7 @@ def _detail_response(
     reversed: bool = False, replayed: bool = False, purchased: bool = False,
     refunded: bool = False, fulfilled: bool = False,
     financial_error: str | None = None, status_code: int = 200,
+    behavior_period: str = "week", behavior_from: str = "", behavior_to: str = "",
 ):
     try:
         record = get_enrollment(
@@ -379,6 +385,14 @@ def _detail_response(
     except (ClassroomNotFoundError, StudentNotFoundError):
         raise _not_found()
 
+    behavior_error = None
+    try:
+        trend = student_behavior_trend(
+            db, record=record, period=behavior_period, start_raw=behavior_from, end_raw=behavior_to,
+        )
+    except TrendRangeError as exc:
+        behavior_error = str(exc)
+        trend = student_behavior_trend(db, record=record)
     can_manage = record.access.membership.role in STUDENT_MANAGER_ROLES
     available_rewards = list(db.scalars(select(Reward).where(
         Reward.classroom_id == classroom_id, Reward.active.is_(True),
@@ -401,7 +415,7 @@ def _detail_response(
         ))
         for event in events:
             reward_latest_events.setdefault(event.reward_purchase_id, event.id)
-    return _form_response(
+    response = _form_response(
         request,
         template_name="student_detail.html",
         context={
@@ -410,6 +424,9 @@ def _detail_response(
             "student": record.student,
             "enrollment": record.enrollment,
             "transactions": transactions,
+            "behavior_trend": trend, "behavior_period": behavior_period,
+            "behavior_error": behavior_error,
+            "behavior_from": behavior_from, "behavior_to": behavior_to,
             "can_manage": can_manage,
             "saved": saved, "posted": posted,
             "adjusted": adjusted, "reversed": reversed,
@@ -432,6 +449,8 @@ def _detail_response(
         },
         status_code=status_code,
     )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("/{enrollment_id}/edit")
