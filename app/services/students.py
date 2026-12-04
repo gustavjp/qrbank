@@ -117,6 +117,32 @@ def list_enrollments(
     return selection.access, [(student, enrollment) for student, enrollment in rows]
 
 
+def suggest_student_code(
+    db: Session, *, user_id: uuid.UUID, classroom_id: uuid.UUID,
+) -> tuple[ClassroomAccess, str | None]:
+    """Suggest the next numeric code without recycling known printed labels."""
+    access = _require_student_manager(db, user_id=user_id, classroom_id=classroom_id)
+    existing = select(Enrollment.student_code).where(Enrollment.classroom_id == classroom_id)
+    audited = (
+        select(AdminAuditEvent.before_json["student_code"].astext,
+               AdminAuditEvent.after_json["student_code"].astext)
+        .where(AdminAuditEvent.classroom_id == classroom_id,
+               AdminAuditEvent.target_type == "enrollment",
+               AdminAuditEvent.event_type.in_(
+                   ("student_enrollment_created", "student_enrollment_updated")))
+    )
+    top = 0
+    for (code,) in db.execute(existing):
+        if code and re.fullmatch(r"[0-9]{1,32}", code):
+            top = max(top, int(code))
+    for row in db.execute(audited):
+        for code in row:
+            if code and re.fullmatch(r"[0-9]{1,32}", code):
+                top = max(top, int(code))
+    suggestion = f"{top + 1:02d}"
+    return access, suggestion if len(suggestion) <= 32 else None
+
+
 def create_student_enrollment(
     db: Session,
     *,

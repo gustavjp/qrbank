@@ -4,6 +4,9 @@
 <p><a href="/classrooms/{{ classroom.id }}/students">← Students</a></p>
 <h1>{{ student.display_name or ("Student " ~ enrollment.student_code) }}</h1>
 <p class="muted">Student code: {{ enrollment.student_code }} · {{ "Active" if enrollment.active else "Inactive" }}</p>
+{% if enrollment.active %}
+<p><a href="/classrooms/{{ classroom.id }}/qr/student/{{ enrollment.id }}">View / Print QR</a></p>
+{% endif %}
 {% if saved %}<p class="success">Student information saved.</p>{% endif %}
 {% if posted %}<p class="success">Manual transaction posted and recorded in the ledger.</p>{% endif %}
 {% if adjusted %}<p class="success">Balance adjustment posted to the ledger.</p>{% endif %}
@@ -93,7 +96,8 @@
   <label>Student code
     <input type="text" name="student_code" required maxlength="32" value="{{ enrollment.student_code }}">
   </label>
-  <p class="muted"><strong>QR warning:</strong> changing this code means previously printed STUDENT:{{ enrollment.student_code }} QR labels will stop resolving for this student. Reprint the student's QR after changing the code.</p>
+  <p class="muted"><strong>QR warning:</strong> changing this code means previously printed STUDENT:{{ enrollment.student_code }} QR labels will stop resolving for this student. Reprint the student's QR after changing the code.
+    {% if enrollment.active %}<a href="/classrooms/{{ classroom.id }}/qr/student/{{ enrollment.id }}">View / Print QR for the saved code</a>{% endif %}</p>
   <label>Display name (optional)
     <input type="text" name="display_name" value="{{ student.display_name or '' }}">
   </label>

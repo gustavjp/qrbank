@@ -5,7 +5,7 @@
 <p><a href="/classrooms/{{ cid }}/students">← Students</a></p>
 <h1>Add student</h1>
 <p class="muted">A legal name is not required. The classroom student code is the value encoded in the student's QR command.</p>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}{% if next_code %} Try {{ next_code }}.{% endif %}</p>{% endif %}
 <form method="post" action="/classrooms/{{ cid }}/students/new">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <label>Student code

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Student {{ enrollment.student_code }} QR · QRBank{% endblock %}
+{% block content %}
+<style>
+  @media print {
+    .qr-controls { display: none; }
+    body, .card { background: white; box-shadow: none; border: 0; }
+    main { margin: 0; }
+  }
+  .qr-label { text-align: center; }
+  .qr-label img { width: 180px; max-width: 100%; height: auto; }
+</style>
+{% set qr = "/classrooms/" ~ classroom.id ~ "/qr/student/" ~ enrollment.id %}
+<p class="qr-controls"><a href="/classrooms/{{ classroom.id }}/students/{{ enrollment.id }}">← Back to student</a></p>
+<div class="qr-label">
+  <h1>Student {{ enrollment.student_code }} QR</h1>
+  <img src="{{ qr }}/svg" alt="QR code for student {{ enrollment.student_code }}" width="180" height="180">
+  <p><code>STUDENT:{{ enrollment.student_code }}</code></p>
+</div>
+<div class="qr-controls">
+  <button class="primary" type="button" onclick="window.print()">Print label</button>
+  <p><a href="{{ qr }}/png?download=true">Download PNG</a> ·
+     <a href="{{ qr }}/svg?download=true">Download SVG</a></p>
+</div>
+{% endblock %}

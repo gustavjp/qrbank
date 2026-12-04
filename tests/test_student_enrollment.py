@@ -91,6 +91,34 @@ def _post_new_student(
     )
 
 
+def test_suggest_student_code_reserves_inactive_and_historical_codes(engine):
+    client, owner = _logged_in_client(engine)
+    room = _create_classroom(engine, owner)
+    other = _create_classroom(engine, owner)
+    form = f"/classrooms/{room}/students/new"
+    assert 'value="01" placeholder="01"' in client.get(form).text
+
+    assert _post_new_student(client, other, code="99").status_code == 303
+    assert _post_new_student(client, room, code="STUDENT99").status_code == 303
+    created = _post_new_student(client, room, code="07")
+    student = created.headers["location"]
+    assert client.post(student + "/deactivate", data={"csrf_token": _csrf(client)}).status_code == 303
+    assert 'value="08" placeholder="01"' in client.get(form).text
+
+    created = _post_new_student(client, room, code="10")
+    student = created.headers["location"]
+    assert client.post(student + "/edit", data={
+        "student_code": "CODE10", "csrf_token": _csrf(client),
+    }).status_code == 303
+    assert 'value="11" placeholder="01"' in client.get(form).text
+
+    assert _post_new_student(client, room, code="11").status_code == 303
+    conflict = _post_new_student(client, room, code="11", name="Preserve this name")
+    assert conflict.status_code == 409
+    assert "Try 12." in conflict.text
+    assert "Preserve this name" in conflict.text
+
+
 def test_zero_starting_balance_creates_no_fake_ledger_transaction(engine) -> None:
     client, owner_id = _logged_in_client(engine)
     classroom_id = _create_classroom(engine, owner_id, starting_balance=0)
