@@ -141,7 +141,7 @@ def test_csv_export_matches_filters_and_exceeds_html_page_without_truncating(eng
     )
     page = client.get(base + query)
     assert page.status_code == 200
-    assert len(re.findall(r"<strong>TX[0-9]{6,}</strong>", page.text)) == 50
+    assert len(re.findall(r'<strong><a href="/classrooms/[0-9a-f-]+/transactions/[0-9a-f-]+">TX[0-9]{6,}</a></strong>', page.text)) == 50
     assert "/transactions/export.csv?" in page.text
     assert "enrollment_id=" in page.text
 
