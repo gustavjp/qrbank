@@ -14,7 +14,7 @@ from app.web import templates
 # Safe, application-owned GET destinations, never a submitted URL or Referer.
 _CLASSROOM_PAGES = {
     "actions", "jobs", "job-assignments", "rewards", "reward-purchases",
-    "students", "transactions", "scan", "qr",
+    "students", "transactions", "scan", "scanner-sounds", "qr",
 }
 _VALIDATION_MESSAGE = (
     "Some required information is missing or invalid. Return to the form and check your entries."

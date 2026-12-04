@@ -93,6 +93,7 @@
 
   <button class="primary" type="submit">Save settings</button>
 </form>
+<p><a href="/classrooms/{{ classroom.id }}/scanner-sounds">Customize scanner sounds</a></p>
 {% else %}
   <p class="muted">Only the classroom owner can change settings in V1.</p>
   <p>Timezone: <strong>{{ settings.timezone }}</strong></p>

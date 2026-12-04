@@ -22,8 +22,9 @@ from app.models.student import Enrollment
 from app.services.auth import (
     create_email_verification_token, create_user_session, register_user, verify_email_token,
 )
-from app.services.classrooms import create_classroom_for_owner
+from app.services.classrooms import archive_classroom, create_classroom_for_owner
 from app.services.financial import post_scanned_action
+from app.services.scan_sounds import MAX_SOUND_BYTES, default_sound
 from app.services.scan_selection import issue_selection_token, verify_selection_token, SelectionExpiredError
 from app.services.students import create_student_enrollment
 
@@ -108,6 +109,8 @@ def test_qr_scan_posts_integer_actions_and_historical_snapshots(engine):
     selected = _execute(client, classroom_id, "STUDENT:01", None, _request_id(page))
     assert selected.status_code == 200
     assert "Student 01 selected" in selected.text
+    assert 'data-tone="student"' in selected.text
+    assert f"/classrooms/{classroom_id}/scanner-sounds/student.wav" in selected.text
     assert "TRANSACTION COMPLETED" not in selected.text
 
     first = _execute(client, classroom_id, "quick:qa1", student_id, _request_id(selected))
@@ -177,6 +180,7 @@ def test_insufficient_balance_rejection_is_durable_and_replayable(engine):
     replay = _execute(client, classroom_id, "QUICK:QA4", student_id, request_id)
     assert first.status_code == replay.status_code == 422
     assert "Insufficient balance" in first.text
+    assert 'data-tone="error"' in first.text
     with Session(engine) as db:
         assert db.get(Enrollment, student_id).current_balance == 5
         ledger = _ledger(db, student_id)
@@ -234,6 +238,8 @@ def test_confirmation_detects_changed_action_and_never_trusts_amount(engine):
     preview = _execute(client, classroom_id, "QUICK:QA1", student_id, _request_id(page))
     assert preview.status_code == 200
     assert "Confirm and post" in preview.text
+    assert 'data-tone="none"' in preview.text
+    assert "data-audio=" not in preview.text
 
     with Session(engine) as db, db.begin():
         action = db.scalar(select(Action).where(
@@ -265,6 +271,7 @@ def test_behavior_events_and_zero_point_actions_do_not_fake_ledger_entries(engin
     zero = _execute(client, classroom_id, "ACTION:A07", student_id, uuid.uuid4())
     assert zero.status_code == 200
     assert "0 points" in zero.text
+    assert 'data-tone="neutral"' in zero.text
     with Session(engine) as db:
         assert db.get(Enrollment, student_id).current_balance == 5
         assert len(_ledger(db, student_id)) == 1
@@ -464,7 +471,7 @@ def test_student_scan_issues_bound_selection_token_before_financial_action(engin
         selection_token=token,
     )
     assert posted.status_code == 200
-    assert 'data-tone="success"' in posted.text
+    assert 'data-tone="add"' in posted.text
     assert 'id="selection-countdown"' in posted.text
 
 
@@ -571,11 +578,84 @@ def test_sound_setting_is_reflected_in_scanner_page_and_replays_are_quiet(engine
     request_id = uuid.uuid4()
     posted = _execute(client, classroom_id, "ACTION:A01", student_id, request_id)
     replay = _execute(client, classroom_id, "ACTION:A01", student_id, request_id)
-    assert 'data-tone="success"' in posted.text
+    assert 'data-tone="add"' in posted.text
     assert 'data-tone="none"' in replay.text
+    with Session(engine) as db, db.begin():
+        action = db.scalar(select(Action).where(
+            Action.classroom_id == classroom_id, Action.action_code == "A07",
+        ))
+        action.amount = -1
+    deduct = _execute(client, classroom_id, "ACTION:A07", student_id, uuid.uuid4())
+    assert deduct.status_code == 200
+    assert 'data-tone="deduct"' in deduct.text
+    assert f"/classrooms/{classroom_id}/scanner-sounds/deduct.wav" in deduct.text
     with Session(engine) as db, db.begin():
         db.get(ClassroomSettings, classroom_id).sound_enabled = False
     disabled = client.get(f"/classrooms/{classroom_id}/scan")
     assert disabled.status_code == 200
     assert 'data-sound-enabled="0"' in disabled.text
     assert "Sound feedback is disabled" in disabled.text
+
+
+def test_scanner_sound_upload_preview_permissions_mute_and_reset(engine):
+    client, owner = _actor(engine)
+    other, teacher = _actor(engine)
+    classroom_id = _classroom(engine, owner)
+    foreign = _classroom(engine, teacher)
+    student_id = _student(engine, owner, classroom_id)
+    _start(client, classroom_id)
+    root = f"/classrooms/{classroom_id}/scanner-sounds"
+    audio_url = root + "/add.wav"
+    page = client.get(root)
+    assert page.status_code == 200
+    for label in ("Student selected", "Points added", "Points deducted", "Error"):
+        assert label in page.text
+    initial = client.get(audio_url)
+    assert initial.content == default_sound("add")
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert other.get(audio_url).status_code == 404
+    assert TestClient(app).get(audio_url).status_code == 401
+
+    wav = default_sound("student")
+    def upload(actor, data=wav, token=None, cue="add"):
+        return actor.post(root + "/" + cue, data={
+            "operation": "upload", "csrf_token": _csrf(actor) if token is None else token,
+        }, files={"sound": ("ignored.wav", data, "audio/wav")})
+
+    assert upload(client, token="invalid").status_code == 403
+    assert upload(client, cue="neutral").status_code == 404
+    assert upload(client, data=b"<html>not audio</html>").status_code == 400
+    assert upload(client, data=b"x" * (MAX_SOUND_BYTES + 10000)).status_code == 400
+    assert client.get(audio_url).content == initial.content
+    assert upload(client).status_code == 303
+    assert upload(client, data=b"invalid replacement").status_code == 400
+    custom = client.get(audio_url)
+    assert custom.content == wav
+    assert custom.headers["content-type"] == "audio/wav"
+    assert client.get(audio_url + "?builtin=1").content == initial.content
+    partial = client.get(audio_url, headers={"Range": "bytes=0-1"})
+    assert partial.status_code == 206 and partial.content == wav[:2]
+
+    with Session(engine) as db, db.begin():
+        db.add(ClassroomMembership(
+            id=uuid.uuid4(), classroom_id=classroom_id, user_id=teacher,
+            role="teacher", created_by_user_id=owner,
+        ))
+        db.get(ClassroomSettings, classroom_id).sound_enabled = False
+    assert other.get(audio_url).content == wav
+    assert other.get(root).status_code == 403
+    assert upload(other).status_code == 403
+    assert other.get(f"/classrooms/{foreign}/scanner-sounds/add.wav").content == initial.content
+
+    posted = _execute(client, classroom_id, "ACTION:A01", student_id, uuid.uuid4())
+    assert "TRANSACTION COMPLETED" in posted.text and 'data-sound-enabled="0"' in posted.text
+    assert "data-audio=" not in posted.text
+    assert client.post(root + "/add", data={
+        "operation": "reset", "csrf_token": _csrf(client),
+    }).status_code == 303
+    assert client.get(audio_url).content == initial.content
+
+    with Session(engine) as db, db.begin():
+        archive_classroom(db, user_id=owner, classroom_id=classroom_id)
+    assert client.get(audio_url).status_code == 404
+    assert upload(client).status_code == 404

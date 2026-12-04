@@ -102,7 +102,11 @@
     {% elif selected and selection_token %}STUDENT SELECTED
     {% else %}READY TO SCAN{% endif %}
   </p>
-  <div id="scan-feedback" hidden data-tone="{% if error or (outcome and outcome.rejection_code) %}error{% elif outcome and not outcome.replayed %}success{% elif result and result.command == 'STUDENT' %}student{% else %}none{% endif %}"></div>
+  {% set cue = 'error' if error or (outcome and outcome.rejection_code) else
+    ('add' if outcome.amount > 0 else 'deduct' if outcome.amount < 0 else 'neutral') if outcome and not outcome.replayed else
+    'student' if result and result.command == 'STUDENT' else 'none' %}
+  <div id="scan-feedback" hidden data-tone="{{ cue }}"
+       {% if sound_enabled and cue != 'none' %}data-audio="/classrooms/{{ classroom.id }}/scanner-sounds/{{ cue }}.wav"{% endif %}></div>
   {% if not sound_enabled %}<p class="muted">Sound feedback is disabled in classroom settings.</p>{% endif %}
 </div>
 <noscript><p class="muted">Forms work without JavaScript; camera scanning, sounds, automatic focus, and the countdown require JavaScript. The server still enforces the selection timeout.</p></noscript>
@@ -113,6 +117,8 @@
   let manualPause = false;
   let editingPause = false;
   let audioContext = null;
+  let feedbackSequence = 0;
+  let playingCue = null;
   let decoderPromise = null;
   let cameraControls = null;
   let cameraRequested = false;
@@ -258,9 +264,45 @@
     }
   }
 
-  function playTone(kind) {
+  async function playFeedback(feedback) {
+    const sequence = ++feedbackSequence;
+    if (playingCue) {
+      try { playingCue.stop(); } catch (_) {}
+      playingCue = null;
+    }
+    if (!feedback || feedback.dataset.tone === "none" || !canPlay() ||
+        !audioContext || audioContext.state !== "running") return;
+    const url = feedback.dataset.audio;
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 1200);
+    try {
+      const response = await fetch(url, {credentials: "same-origin", signal: controller.signal});
+      if (!response.ok) throw new Error("Sound is unavailable");
+      const buffer = await audioContext.decodeAudioData(await response.arrayBuffer());
+      if (sequence !== feedbackSequence || !canPlay()) return;
+      const source = audioContext.createBufferSource();
+      const volume = audioContext.createGain();
+      volume.gain.value = 0.6;
+      source.buffer = buffer;
+      source.connect(volume);
+      volume.connect(audioContext.destination);
+      playingCue = source;
+      source.start();
+    } catch (_) {
+      // Audio never blocks a scan or changes its result.
+      if (sequence === feedbackSequence && canPlay()) {
+        try { playFallbackTone(feedback.dataset.tone); } catch (_) {}
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function playFallbackTone(kind) {
     if (!canPlay() || !audioContext || audioContext.state !== "running") return;
-    const notes = kind === "success" ? [660, 880] :
+    const notes = kind === "add" ? [660, 880] :
+                  kind === "deduct" ? [660, 440] :
+                  kind === "neutral" ? [520, 520] :
                   kind === "student" ? [740] :
                   kind === "error" ? [320, 240] : [];
     notes.forEach(function (frequency, index) {
@@ -390,7 +432,7 @@
       syncPause();
       updateCountdown();
       const feedback = document.getElementById("scan-feedback");
-      if (feedback) playTone(feedback.dataset.tone);
+      void playFeedback(feedback);
       readyFocus();
     } catch (_) {
       // Never issue a new request ID on an uncertain network result. Retrying
