@@ -121,6 +121,7 @@ def test_schema_is_at_head(engine) -> None:
         "classrooms",
         "classroom_memberships",
         "classroom_settings",
+        "classroom_scan_sounds",
         "students",
         "enrollments",
         "actions",
@@ -144,7 +145,7 @@ def test_schema_is_at_head(engine) -> None:
 
     with engine.connect() as conn:
         revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0013_classroom_archive"
+    assert revision == "0014_classroom_scan_sounds"
 
 
 def test_classroom_starting_balance_default_is_zero(engine) -> None:

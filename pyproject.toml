@@ -10,6 +10,9 @@ requires-python = ">=3.12"
 dependencies = [
   "alembic>=1.13,<2",
   "FastAPI>=0.158,<1",
+  # FastAPI 0.165.1 calls get_logger with the pre-1.46 argument signature.
+  # Remove the cap after a FastAPI upgrade passes a clean-install HTTP smoke test.
+  "opentelemetry-api>=1.45.3,<1.46",
   "Jinja2>=3.1,<4",
   "pwdlib[argon2]>=0.2,<1",
   "SQLAlchemy>=2.0,<3",

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Scanner sounds · {{ classroom.name }} · QRBank{% endblock %}
+{% block content %}
+<p><a href="/classrooms/{{ classroom.id }}/settings">← Classroom settings</a></p>
+<h1>Scanner sounds</h1>
+<p class="muted">Sounds apply to this classroom. Upload a short PCM WAV clip, up to two seconds and 256 KB. You can listen here even when sound is off in Scan Mode.</p>
+{% if saved %}<p class="success" role="status">Scanner sound saved.</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% for cue, label in cues.items() %}
+<section aria-labelledby="cue-{{ cue }}">
+  <h2 id="cue-{{ cue }}">{{ label }}</h2>
+  {% set url = '/classrooms/' ~ classroom.id ~ '/scanner-sounds/' ~ cue %}
+  <p>{{ "Custom sound" if cue in current else "Default sound" }}</p>
+  <audio controls preload="none" aria-label="{{ label }} current sound" src="{{ url }}.wav"></audio>
+  {% if cue in current %}
+  <p>Preview the default:</p>
+  <audio controls preload="none" aria-label="{{ label }} default sound" src="{{ url }}.wav?builtin=1"></audio>
+  <form method="post" action="{{ url }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="secondary" name="operation" value="reset" type="submit">Restore default</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>{{ label }} audio file <input type="file" name="sound" accept=".wav,audio/wav" required></label>
+    <button class="secondary" name="operation" value="upload" type="submit">Upload sound</button>
+  </form>
+</section>
+{% endfor %}
+{% endblock %}
